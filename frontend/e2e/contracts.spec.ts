@@ -90,7 +90,7 @@ test('candidate prefill is cleared after navigation and saving before manual cre
     await expect(page.getByLabel('Record type')).toHaveValue('CONTRACT');
     await expect(page.getByLabel('Provider', { exact: true })).toHaveValue('');
     await page.getByText('Linked bill or transaction', { exact: true }).click();
-    await expect(page.getByLabel('Transaction account', { exact: true })).toHaveValue('');
+    await expect(page.getByRole('combobox', { name: 'Transaction account', exact: true })).toHaveValue('');
   };
   await review.click();
   await expect(page.getByLabel('Contract name', { exact: true })).toHaveValue(merchant);
@@ -99,9 +99,9 @@ test('candidate prefill is cleared after navigation and saving before manual cre
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await review.click();
   await page.getByText('Linked bill or transaction', { exact: true }).click();
-  await expect(page.getByLabel('Transaction account', { exact: true })).toHaveValue('synthetic-account');
+  await expect(page.getByRole('combobox', { name: 'Transaction account', exact: true })).toHaveValue('synthetic-account');
   // This fixture tests form lifetime; remove the synthetic, nonpersisted reference before real saving.
-  await page.getByLabel('Transaction account', { exact: true }).selectOption('');
+  await page.getByRole('combobox', { name: 'Transaction account', exact: true }).selectOption('');
   await page.getByRole('button', { name: 'Save contract', exact: true }).click();
   await expect(page.getByRole('heading', { name: merchant, exact: true })).toBeVisible();
   await register.click();
