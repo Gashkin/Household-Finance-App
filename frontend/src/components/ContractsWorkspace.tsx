@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useIdentity } from '../api/access';
 import {
   ContractError, contractPath, contracts, termLink, type Assessment, type Decision, type Detail,
-  type Inbox, type Kind, type Notification, type Outcome, type Summary, type TermView,
+  type Inbox, type Kind, type Notification, type Outcome, type Summary, type SubscriptionCandidate, type TermView,
 } from '../api/contracts';
 import { dateFields, emptyTerms, label, priceFields, TermsEditor } from './ContractTerms';
 import { ReviewEmailSettings } from './ReviewEmailSettings';
@@ -20,12 +20,15 @@ const defaultAssessment: Assessment = { usage: 'UNKNOWN', closing: 'UNDECIDED', 
 type Mutation = (path: string, body: unknown, method?: string) => Promise<void>;
 type Mode = 'edit' | 'decision' | 'attempt' | 'confirmation' | 'reactivate';
 
-function ContractForm({ detail, today, save, back }: { detail?: Detail; today: string; save: Mutation; back: () => void }) {
+function ContractForm({ detail, today, save, back, candidate }: { detail?: Detail; today: string; save: Mutation; back: () => void; candidate?: SubscriptionCandidate }) {
   const latest = detail ? last(detail.terms) : undefined;
   const [id] = useState(newRequestId);
-  const [name, setName] = useState(detail?.summary.name ?? '');
-  const [kind, setKind] = useState<Kind>(detail?.summary.kind ?? 'CONTRACT');
-  const [terms, setTerms] = useState(latest?.term.terms ?? emptyTerms(today));
+  const [name, setName] = useState(detail?.summary.name ?? candidate?.merchant ?? '');
+  const [kind, setKind] = useState<Kind>(detail?.summary.kind ?? (candidate ? 'SUBSCRIPTION' : 'CONTRACT'));
+  const [terms, setTerms] = useState(latest?.term.terms ?? (candidate ? {
+    ...emptyTerms(today, candidate.merchant), frequency: candidate.frequency,
+    references: { billId: null, accountId: candidate.accountId, transactionId: candidate.charges[candidate.charges.length - 1]?.transactionId ?? null },
+  } : emptyTerms(today)));
   const [assessment, setAssessment] = useState(detail?.assessment ?? defaultAssessment);
 
   function submit(event: FormEvent) {
@@ -233,6 +236,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
   const termId = query.get('term');
   const inInbox = query.get('view') === 'reviews';
   const [list, setList] = useState<Summary[] | null>(null);
+  const [candidates, setCandidates] = useState<SubscriptionCandidate[] | null>(null);
+  const [candidate, setCandidate] = useState<SubscriptionCandidate | undefined>();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [creating, setCreating] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -254,7 +259,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     const navigate = () => {
       setQuery(new URLSearchParams(location.search));
       setMode(null);
-      setCreating(false);
+      setCreating(false); setCandidate(undefined);
       setError('');
       setMessage('');
     };
@@ -276,6 +281,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     } else {
       void contracts<Summary[]>().then(data => { if (live) setList(data); })
         .catch(err => { if (live) { setList(null); setError(err.message); } });
+      void contracts<SubscriptionCandidate[]>('/discover').then(data => { if (live) setCandidates(data); })
+        .catch(() => { if (live) setCandidates(null); });
     }
     return () => { live = false; };
   }, [contractId, retry]);
@@ -284,7 +291,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     history.pushState(history.state, '', next);
     setQuery(new URLSearchParams(location.search));
     setMode(null);
-    setCreating(false);
+    setCreating(false); setCandidate(undefined);
     setError('');
     setMessage('');
     heading.current?.focus();
@@ -343,16 +350,32 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
         </> : <p>Review inbox unavailable. <button type="button" onClick={() => void refreshInbox()}>Retry inbox</button></p>}
       </>}
       {!inInbox && !contractId && (creating
-        ? <><h3>Add a contract or subscription</h3><ContractForm today={today} save={save} back={() => setCreating(false)} /></>
+        ? <><h3>{candidate ? 'Review subscription candidate' : 'Add a contract or subscription'}</h3>
+          {candidate && <p>Suggested from {candidate.charges.length} confirmed charges. Check the details before saving. This does not create a bill or forecast entry.</p>}
+          <ContractForm today={today} save={save} candidate={candidate} back={() => { setCreating(false); setCandidate(undefined); }} /></>
         : <>
           <h3>Contract register</h3>
-          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => setCreating(true)}>Add contract or subscription</button>}
+          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => { setCandidate(undefined); setCreating(true); }}>Add contract or subscription</button>}
           {list?.length === 0 && <p>There are no visible contracts or subscriptions yet.</p>}
           {list === null && !error && <p role="status">Loading contracts…</p>}
           <ul className="contract-list">{list?.map(item => <li className="bill-row" key={item.id}>
             <a href={termLink(item.id)}>{item.name}</a>
             <p>{item.provider} · {label(item.kind)} · {label(item.status)} · {item.shared ? 'Shared' : 'Private'}</p>
           </li>)}</ul>
+          <section aria-labelledby="subscription-discovery-heading">
+            <h3 id="subscription-discovery-heading">Subscription candidates</h3>
+            <p>Suggestions use confirmed booked expenses from accounts you own. Review each one; nothing is added automatically.</p>
+            {candidates === null && <p role="status">Candidates unavailable. Refresh the page to try again.</p>}
+            {candidates && candidates.length === 0 && <p>No likely recurring charges found.</p>}
+            <ul className="contract-list">{candidates?.map(item => <li className="bill-row" key={item.id}>
+              <strong>{item.merchant}</strong><p>{item.accountName} · {item.frequency.toLowerCase()} · typical charge {(item.typicalAmountMinor / 100).toFixed(2)} {item.currency}</p>
+              <p>{item.explanation}. Amount range {item.amountSpreadPercent}%.</p>
+              <ul>{item.charges.map(charge => <li key={charge.transactionId}>{charge.date} · {(charge.amountMinor / 100).toFixed(2)} {item.currency}</li>)}</ul>
+              {identity?.canEdit && <div className="bill-actions">
+                <button type="button" onClick={() => { setCandidate(item); setCreating(true); }}>Review as subscription</button>
+              </div>}
+            </li>)}</ul>
+          </section>
         </>)}
       {contractId && !current && !error && <p role="status">Loading contract…</p>}
       {current && <>

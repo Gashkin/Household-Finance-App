@@ -1,0 +1,27 @@
+{
+  "work_id": "GBD-39",
+  "page_id": "423d3419-fef0-81e4-a9c3-dd6e897d4e61",
+  "branch": "story/39-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/contracts/SubscriptionDiscoveryService.java",
+      "contains": ["AccessContext.requireRead()", "CONFIRMED", "MONTHLY", "WEEKLY", "typicalAmountMinor"]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/contracts/ContractsController.java",
+      "contains": ["@GetMapping(\"/discover\")", "discovery.candidates()"]
+    },
+    {
+      "path": "frontend/src/components/ContractsWorkspace.tsx",
+      "contains": ["Subscription candidates", "Review as subscription", "confirmed charges"]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/contracts/SubscriptionDiscoveryServiceTest.java",
+      "contains": ["merchantNormalizationRemovesPaymentNoiseAndLongReferences", "cadenceRequiresRepeatedPlausibleMonthlyOrWeeklyIntervals"]
+    },
+    {
+      "path": "product/stories/contract-reviews.md",
+      "contains": ["## Find likely subscriptions", "does not create a bill or forecast"]
+    }
+  ]
+}

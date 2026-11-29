@@ -15,3 +15,16 @@ Record term end, notice deadline, promotion expiry, price-change date and next c
 The server evaluates date-only reviews in `WORKSPACE_TIME_ZONE` (default `Europe/Dublin`). It evaluates at startup, on relevant changes and once a minute while running. After a stop or sleep it catches up on the current date. You can see alerts when you open the app. Optional email reminders are configured under **Email reminders**; see [external delivery setup and recovery](external-review-reminders.md).
 
 Migration V5 adds contract and review alert records in place. Archive version 8 introduced those records; current archive version 9 also includes email preferences and delivery history. Current releases restore versions 1–8. **Export visible contracts** downloads the contracts your account can read. Use the encrypted workspace backup for recovery; restored email reminders require fresh verification and opt-in.
+
+## Find likely subscriptions
+
+The **Subscription candidates** panel looks at the last 14 months of booked, confirmed expenses in cash accounts you own. It groups similar merchant descriptions within each account and suggests a weekly or monthly pattern only after at least three charges with a repeated interval and amounts within a 30% spread. It excludes pending, void, unreviewed, transfer, adjustment and likely refund/reversal activity. Active recurring schedules and existing visible contract/subscription records are checked to reduce duplicates.
+
+These are deterministic hints, not proof that a charge is a subscription. Merchant names can vary between statements, and irregular or annual charges are not detected. Review the dates and amounts, then choose **Review as subscription** to inspect a prefilled form. Saving is an explicit action; it creates only the subscription record. It does not create a bill or forecast, change ledger activity, make a decision or contact a provider. The panel recalculates from currently authorized ledger data when loaded.
+
+Merchant deduplication compares contract name and provider separately as whole normalized
+token sequences (for example Netflix matches Netflix.com, while Net does not match Netflix).
+An explicitly linked different account does not suppress the candidate. Only uncancelled
+recurring expense schedules effective and started by today, with no past end date, cover
+current candidates. Future, ended and one-off schedules do not hide historical suggestions.
+Leaving a candidate form or saving it clears its prefill before manual creation.
