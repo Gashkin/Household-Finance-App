@@ -191,6 +191,10 @@ public class WorkspaceBackupService {
                 }
             }else {jdbc.update("DELETE FROM ACCESS_AUDIT");jdbc.update("DELETE FROM HOUSEHOLD_USERS");}
         }
+        // A financially empty installation may already have email settings. Full recovery
+        // replaces those atomically; a rejected import rolls these deletes back too.
+        jdbc.update("DELETE FROM REVIEW_EMAIL_DELIVERIES");
+        jdbc.update("DELETE FROM REVIEW_EMAIL_PREFERENCES");
         for (String table : restoreTables) {
             TableData data = archive.tables().get(table);
             // Column identities are validated against the fixed schema above.

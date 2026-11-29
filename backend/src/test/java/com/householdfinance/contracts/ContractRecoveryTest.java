@@ -87,6 +87,8 @@ class ContractRecoveryTest {
       assertEquals("RETRY", jdbc.queryForObject("SELECT STATE FROM REVIEW_EMAIL_DELIVERIES", String.class));
     }
     try (var app = start("restored")) {
+      // Email setup can precede importing the first financial backup.
+      app.getBean(JdbcTemplate.class).update("INSERT INTO REVIEW_EMAIL_PREFERENCES VALUES('owner','previous@example.test',TRUE,TRUE,NULL,NULL,NULL,CURRENT_TIMESTAMP,0)");
       app.getBean(WorkspaceBackupService.class).restore(currentBackup, PASSPHRASE, CONFIRM);
       assertRestored(app, snapshot, snooze);
       var jdbc = app.getBean(JdbcTemplate.class);
