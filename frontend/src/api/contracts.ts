@@ -52,6 +52,11 @@ export type TermView = {
 export type Detail = { summary: Summary; revision: number; latestTermId: string; assessment: Assessment | null; terms: TermView[] };
 export type Option = { id: string; label: string };
 export type LinkOptions = { bills: Option[]; accounts: Option[] };
+export type SubscriptionCandidate = {
+  id: string; accountId: string; accountName: string; merchant: string; currency: string;
+  frequency: string; typicalAmountMinor: number; amountSpreadPercent: number;
+  charges: { date: string; amountMinor: number; transactionId: string }[]; explanation: string;
+};
 export type Notification = {
   contractId: string; termId: string; name: string; cutoff: string | null; target: string | null;
   stage: Stage; unread: boolean; dismissed: boolean; snoozedUntil: string | null; timing: string;
