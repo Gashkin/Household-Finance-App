@@ -7,4 +7,3 @@ interface ReviewEmailTransport {
   Result verification(String address, String code, String key);
   Result reminder(String address, String key);
 }
-

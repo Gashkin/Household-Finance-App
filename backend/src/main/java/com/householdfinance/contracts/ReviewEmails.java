@@ -218,4 +218,3 @@ class ReviewEmails {
   private static Timestamp timestamp(Instant value) { return Timestamp.from(value); }
   private static Instant instant(Timestamp value) { return value == null ? null : value.toInstant(); }
 }
-

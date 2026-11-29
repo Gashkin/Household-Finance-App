@@ -9,4 +9,3 @@
     { "path": "product/stories/external-review-reminders.md", "contains": ["REMINDER_EMAIL_API_KEY", "versions 1–8"] }
   ]
 }
-

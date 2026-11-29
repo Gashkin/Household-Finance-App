@@ -139,4 +139,3 @@ class ContractsController {
     return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", e.getReason()));
   }
 }
-

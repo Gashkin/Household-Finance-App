@@ -167,4 +167,3 @@ class ReviewEmailsTest {
     assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM REVIEW_EMAIL_PREFERENCES", Integer.class));
   }
 }
-

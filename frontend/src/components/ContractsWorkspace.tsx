@@ -389,4 +389,3 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     </fieldset>
   </section>;
 }
-

@@ -755,4 +755,3 @@ class LedgerJourneyTest {
       assertThrows(IllegalArgumentException.class, () -> LedgerCsv.parse(csv));
   }
 }
-

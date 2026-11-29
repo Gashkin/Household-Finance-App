@@ -81,4 +81,3 @@ consent and suppresses all pending sends; the user must verify the address and o
 again. Provider credentials are never included. Restoring a backup is not permission
 to send email. Real provider commissioning remains an operator step; automated tests
 use synthetic addresses and a fake transport, with no real mail or provider spend.
-

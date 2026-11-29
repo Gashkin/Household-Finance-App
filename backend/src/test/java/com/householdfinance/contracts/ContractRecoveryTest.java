@@ -131,4 +131,3 @@ class ContractRecoveryTest {
     return app;
   }
 }
-

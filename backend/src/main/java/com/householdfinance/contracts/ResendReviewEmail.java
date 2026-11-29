@@ -66,4 +66,3 @@ class ResendReviewEmail implements ReviewEmailTransport {
     }
   }
 }
-

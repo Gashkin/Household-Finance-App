@@ -35,7 +35,7 @@ export function ReviewEmailSettings() {
       cost or account details. Sending shares your email address with the configured mail provider.</p>
     <p>The app must be running with internet access. After a stop it checks for due reviews when it starts again.</p>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
-    {!status && <button type="button" disabled={busy} onClick={() => { void reload().catch(() => setError('Settings unavailable.')); }}>Reload saved settings</button>}
+    <button type="button" disabled={busy} onClick={() => { void reload().then(() => setError('')).catch(() => setError('Settings unavailable.')); }}>Reload saved settings</button>
     {status && <fieldset disabled={busy}>
       <p>{status.configured ? (status.enabled ? 'Email reminders are on.' : 'Email reminders are off.')
         : 'Email sending is not configured on this installation. Ask the operator to configure it.'}</p>
@@ -58,4 +58,3 @@ export function ReviewEmailSettings() {
     </fieldset>}
   </details>;
 }
-

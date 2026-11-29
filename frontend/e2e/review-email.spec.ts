@@ -44,4 +44,3 @@ test('email settings require verification and explicit consent, preserve rejecti
   await page.getByRole('button', { name: 'Disable email reminders', exact: true }).click();
   await expect(page.getByText('Email reminders are off.', { exact: true })).toBeVisible();
 });
-
