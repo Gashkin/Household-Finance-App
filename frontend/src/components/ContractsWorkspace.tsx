@@ -5,6 +5,7 @@ import {
   type Inbox, type Kind, type Notification, type Outcome, type Summary, type TermView,
 } from '../api/contracts';
 import { dateFields, emptyTerms, label, priceFields, TermsEditor } from './ContractTerms';
+import { ReviewEmailSettings } from './ReviewEmailSettings';
 
 const decisions: Decision[] = ['UNDECIDED', 'KEEP', 'RENEW', 'SWITCH', 'CANCEL'];
 const outcomes: Outcome[] = ['RENEWED', 'SWITCHED', 'CANCELLED'];
@@ -328,6 +329,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
   return <section className="bills-workspace contracts-workspace">
     <h2 tabIndex={-1} ref={heading}>Contracts &amp; subscriptions</h2>
     {links}
+    {identity?.canEdit && <ReviewEmailSettings />}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     <fieldset className="contract-workspace-body" disabled={busy}>
@@ -387,3 +389,4 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     </fieldset>
   </section>;
 }
+

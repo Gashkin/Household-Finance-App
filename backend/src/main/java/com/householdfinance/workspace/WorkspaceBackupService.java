@@ -25,7 +25,9 @@ public class WorkspaceBackupService {
     static final List<String> V6_TABLES = java.util.stream.Stream.concat(V5_TABLES.stream(),java.util.stream.Stream.of("MEMBER_RECORDS")).toList();
     static final List<String> V7_TABLES = java.util.stream.Stream.concat(V6_TABLES.stream(),java.util.stream.Stream.of("LEDGER_REVIEW_RECORDS")).toList();
     static final List<String> CONTRACT_TABLES = List.of("HOUSEHOLD_CONTRACTS", "CONTRACT_REVIEW_ALERTS");
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V7_TABLES.stream(), CONTRACT_TABLES.stream()).toList();
+    static final List<String> V8_TABLES = java.util.stream.Stream.concat(V7_TABLES.stream(), CONTRACT_TABLES.stream()).toList();
+    static final List<String> EMAIL_TABLES = List.of("REVIEW_EMAIL_PREFERENCES", "REVIEW_EMAIL_DELIVERIES");
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V8_TABLES.stream(), EMAIL_TABLES.stream()).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -100,7 +102,7 @@ public class WorkspaceBackupService {
             });
             tables.put(table, new TableData(cols, rows));
         }
-        return new Archive(8, Instant.now().toString(), tables);
+        return new Archive(9, Instant.now().toString(), tables);
     }
     private byte[] encodeSnapshot() {
         byte[] plain;
@@ -146,8 +148,8 @@ public class WorkspaceBackupService {
         try { archive = json.readValue(plain,Archive.class); }
         catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
         finally { Arrays.fill(plain,(byte)0); }
-        if (archive==null || archive.version()<1 || archive.version()>8 || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
-        List<String> restoreTables = archive.version()==1 ? V1_TABLES : archive.version()==2 ? V2_TABLES : archive.version()==3 ? V3_TABLES : archive.version()==4 ? TABLES : archive.version()==5 ? V5_TABLES : archive.version()==6 ? V6_TABLES : archive.version()==7 ? V7_TABLES : ALL_TABLES;
+        if (archive==null || archive.version()<1 || archive.version()>9 || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
+        List<String> restoreTables = archive.version()==1 ? V1_TABLES : archive.version()==2 ? V2_TABLES : archive.version()==3 ? V3_TABLES : archive.version()==4 ? TABLES : archive.version()==5 ? V5_TABLES : archive.version()==6 ? V6_TABLES : archive.version()==7 ? V7_TABLES : archive.version()==8 ? V8_TABLES : ALL_TABLES;
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
         var currentOwner=jdbc.queryForList("SELECT CREDENTIAL FROM HOUSEHOLD_USERS WHERE ID='owner'");
         try { Instant.parse(archive.createdAt()); } catch (Exception e) { throw new IllegalArgumentException("Invalid backup timestamp"); }
@@ -211,6 +213,9 @@ public class WorkspaceBackupService {
             if(!currentOwner.isEmpty())jdbc.update("UPDATE HOUSEHOLD_USERS SET CREDENTIAL=? WHERE ID='owner'",currentOwner.get(0).get("CREDENTIAL"));
             jdbc.update("INSERT INTO ACCESS_AUDIT(ID,ACTOR_ID,TARGET_ID,ACTION,OUTCOME,RECORDED_AT) VALUES(?,'owner','owner','RESTORE_ACCESS','REVIEW_USERS',?)",UUID.randomUUID().toString(),java.sql.Timestamp.from(Instant.now()));
         }
+        // Restoring a backup never authorizes fresh external mail or replays pending sends.
+        jdbc.update("UPDATE REVIEW_EMAIL_PREFERENCES SET ENABLED=FALSE,VERIFIED=FALSE,ADDRESS='',CODE_HASH=NULL,CHALLENGE=NULL,CODE_EXPIRES=NULL");
+        jdbc.update("UPDATE REVIEW_EMAIL_DELIVERIES SET STATE='SUPPRESSED' WHERE STATE IN ('READY','RETRY')");
         return counts();
     }
 
@@ -258,3 +263,4 @@ public class WorkspaceBackupService {
         }
     }
 }
+

@@ -58,13 +58,20 @@ class ContractRecoveryTest {
       var row = alerts.inbox().notifications().getFirst();
       alerts.change(id, termId, new ContractAlerts.Change(ContractAlerts.Action.SNOOZE, snooze, row.timing()));
 
+      var jdbc = app.getBean(JdbcTemplate.class);
+      jdbc.update("INSERT INTO REVIEW_EMAIL_PREFERENCES VALUES('owner','synthetic@example.test',TRUE,TRUE,NULL,NULL,NULL,CURRENT_TIMESTAMP,0)");
+      jdbc.update("INSERT INTO REVIEW_EMAIL_DELIVERIES VALUES(?, 'owner', ?, ?, ?, 'synthetic@example.test', 'RETRY', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+          ReviewEmails.hash("synthetic-delivery"), id, termId, row.timing());
+
       currentBackup = backup.exportBackup(PASSPHRASE);
       var json = app.getBean(ObjectMapper.class);
       var parsed = json.readValue(BackupCrypto.decrypt(currentBackup, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(8, parsed.version());
+      assertEquals(9, parsed.version());
       var legacy = new LinkedHashMap<>(parsed.tables());
       legacy.remove("HOUSEHOLD_CONTRACTS");
       legacy.remove("CONTRACT_REVIEW_ALERTS");
+      legacy.remove("REVIEW_EMAIL_PREFERENCES");
+      legacy.remove("REVIEW_EMAIL_DELIVERIES");
       legacyBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(7, parsed.createdAt(), legacy)), PASSPHRASE);
     }
 
@@ -72,6 +79,11 @@ class ContractRecoveryTest {
     try (var app = start("restored")) {
       app.getBean(WorkspaceBackupService.class).restore(currentBackup, PASSPHRASE, CONFIRM);
       assertRestored(app, snapshot, snooze);
+      var jdbc = app.getBean(JdbcTemplate.class);
+      assertFalse(jdbc.queryForObject("SELECT ENABLED FROM REVIEW_EMAIL_PREFERENCES", Boolean.class));
+      assertFalse(jdbc.queryForObject("SELECT VERIFIED FROM REVIEW_EMAIL_PREFERENCES", Boolean.class));
+      assertEquals("", jdbc.queryForObject("SELECT ADDRESS FROM REVIEW_EMAIL_PREFERENCES", String.class));
+      assertEquals("SUPPRESSED", jdbc.queryForObject("SELECT STATE FROM REVIEW_EMAIL_DELIVERIES", String.class));
     }
     try (var app = start("legacy")) {
       var counts = app.getBean(WorkspaceBackupService.class).restore(legacyBackup, PASSPHRASE, CONFIRM);
@@ -104,3 +116,4 @@ class ContractRecoveryTest {
     return app;
   }
 }
+

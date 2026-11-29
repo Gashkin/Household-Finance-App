@@ -18,11 +18,13 @@ import org.springframework.web.server.ResponseStatusException;
 class ContractsController {
   private final ContractsService contracts;
   private final ContractAlerts alerts;
+  private final ReviewEmails emails;
   private final ObjectMapper json;
 
-  ContractsController(ContractsService contracts, ContractAlerts alerts, ObjectMapper json) {
+  ContractsController(ContractsService contracts, ContractAlerts alerts, ReviewEmails emails, ObjectMapper json) {
     this.contracts = contracts;
     this.alerts = alerts;
+    this.emails = emails;
     this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
@@ -30,6 +32,27 @@ class ContractsController {
 
   @GetMapping
   Object list() { return contracts.list(); }
+
+  record EmailAddress(String address) {}
+  record EmailCode(String code) {}
+  record EmailConsent(Boolean enabled) {}
+
+  @GetMapping("/reminders") Object emailStatus() { return emails.status(); }
+
+  @PostMapping("/reminders/verification") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailVerification(HttpServletRequest request) throws IOException {
+    emails.requestVerification(body(request, EmailAddress.class).address());
+  }
+
+  @PostMapping("/reminders/verify") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void verifyEmail(HttpServletRequest request) throws IOException {
+    emails.verify(body(request, EmailCode.class).code());
+  }
+
+  @PostMapping("/reminders/consent") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailConsent(HttpServletRequest request) throws IOException {
+    emails.consent(body(request, EmailConsent.class).enabled());
+  }
 
   @GetMapping("/{id}")
   Object detail(@PathVariable String id) { return contracts.detail(id); }
@@ -116,3 +139,4 @@ class ContractsController {
     return ResponseEntity.status(e.getStatusCode()).body(Map.of("error", e.getReason()));
   }
 }
+

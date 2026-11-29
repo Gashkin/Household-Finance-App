@@ -12,6 +12,7 @@ Record term end, notice deadline, promotion expiry, price-change date and next c
 
 ## Calendar and recovery
 
-The server evaluates date-only reviews in `WORKSPACE_TIME_ZONE` (default `Europe/Dublin`). It evaluates at startup, on relevant changes and once a minute while running. After a stop or sleep it catches up on the current date. You can see alerts when you open the app. Email, push and calendar delivery are tracked in GBD-40.
+The server evaluates date-only reviews in `WORKSPACE_TIME_ZONE` (default `Europe/Dublin`). It evaluates at startup, on relevant changes and once a minute while running. After a stop or sleep it catches up on the current date. You can see alerts when you open the app. Optional email reminders are configured under **Email reminders**; see [external delivery setup and recovery](external-review-reminders.md).
 
 Migration V5 adds contract and review alert records in place. Workspace backup version 8 includes both. Current releases also restore versions 1–7, which predate contract records. **Export visible contracts** downloads the contracts your account can read. Use the encrypted workspace backup for recovery.
+
