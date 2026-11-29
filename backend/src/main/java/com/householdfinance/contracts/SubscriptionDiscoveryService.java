@@ -14,7 +14,6 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import static com.householdfinance.contracts.ContractReview.*;
 
 /** Deterministic, owner-scoped hints from confirmed ledger activity. Suggestions never mutate finance data. */
 @Service
@@ -23,7 +22,6 @@ class SubscriptionDiscoveryService {
   record Candidate(String id, String accountId, String accountName, String merchant, String currency,
       String frequency, long typicalAmountMinor, int amountSpreadPercent, List<Charge> charges,
       String explanation) {}
-  record Dismiss(String candidateId) {}
 
   private final LedgerAccountRepository accounts;
   private final LedgerEntryRepository entries;
@@ -40,11 +38,10 @@ class SubscriptionDiscoveryService {
     AccessContext.requireRead();
     var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
     var since = today.minusMonths(14);
-    var existing = contracts.visible(AccessContext.userId()).stream()
-        .map(s -> normalize(s.record().name() + " " + s.record().latest().terms().provider())).toList();
+    var existing = contracts.visible(AccessContext.userId());
     var scheduled = commitments.get().state().schedules().stream().map(schedule -> schedule.versions().stream()
         .filter(version -> !version.from().isAfter(today)).reduce((first, second) -> second)
-        .filter(version -> !version.cancelled() && "EXPENSE".equals(version.rule().direction()))
+        .filter(version -> activeRecurring(version, today))
         .map(version -> version.rule().accountId() + "|" + normalize(version.rule().name())).orElse(null))
         .filter(Objects::nonNull).toList();
     var groups = new LinkedHashMap<String, List<LedgerEntry>>();
@@ -66,11 +63,15 @@ class SubscriptionDiscoveryService {
       var values = group.getValue().stream().sorted(Comparator.comparing(e -> e.date)).toList();
       if (values.size() < 3) continue;
       var merchant = normalize(values.getLast().description);
-      if (existing.stream().anyMatch(name -> name.contains(merchant) || merchant.contains(name))) continue;
       var accountId = group.getKey().substring(0, group.getKey().indexOf('|'));
+      if (existing.stream().anyMatch(saved -> {
+        var terms = saved.record().latest().terms();
+        var refs = terms.references();
+        return (refs == null || refs.accountId() == null || accountId.equals(refs.accountId()))
+            && (sameMerchant(saved.record().name(), merchant) || sameMerchant(terms.provider(), merchant));
+      })) continue;
       if (scheduled.stream().anyMatch(value -> value.startsWith(accountId + "|")
-          && (value.substring(accountId.length() + 1).contains(merchant)
-              || merchant.contains(value.substring(accountId.length() + 1))))) continue;
+          && sameMerchant(value.substring(accountId.length() + 1), merchant))) continue;
       var account = accounts.findById(accountId).orElse(null);
       if (account == null || !AccessContext.owns(account.ownerId)) continue;
       var sequence = cadence(values);
@@ -88,6 +89,24 @@ class SubscriptionDiscoveryService {
     }
     return result.stream().sorted(Comparator.comparing(Candidate::merchant, String.CASE_INSENSITIVE_ORDER)
         .thenComparing(Candidate::accountName)).limit(100).toList();
+  }
+
+  // Whole normalized token sequences only: Netflix matches Netflix.com, but Net does not match Netflix.
+  static boolean sameMerchant(String left, String right) {
+    if (left == null || right == null) return false;
+    var a = normalize(left);
+    var b = normalize(right);
+    return a.length() >= 3 && b.length() >= 3
+        && ((" " + a + " ").contains(" " + b + " ") || (" " + b + " ").contains(" " + a + " "));
+  }
+
+  // Future schedules do not cover historical charges until their anchor/effective date arrives.
+  static boolean activeRecurring(CommitmentService.Version version, LocalDate today) {
+    var rule = version.rule();
+    return !version.cancelled() && !version.from().isAfter(today) && "EXPENSE".equals(rule.direction())
+        && !"ONCE".equals(rule.frequency()) && rule.frequency() != null
+        && rule.anchor() != null && !rule.anchor().isAfter(today)
+        && (rule.end() == null || !rule.end().isBefore(today));
   }
 
   static String cadence(List<LedgerEntry> rows) {

@@ -258,7 +258,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     const navigate = () => {
       setQuery(new URLSearchParams(location.search));
       setMode(null);
-      setCreating(false);
+      setCreating(false); setCandidate(undefined);
       setError('');
       setMessage('');
     };
@@ -290,7 +290,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     history.pushState(history.state, '', next);
     setQuery(new URLSearchParams(location.search));
     setMode(null);
-    setCreating(false);
+    setCreating(false); setCandidate(undefined);
     setError('');
     setMessage('');
     heading.current?.focus();
@@ -353,7 +353,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
           <ContractForm today={today} save={save} candidate={candidate} back={() => { setCreating(false); setCandidate(undefined); }} /></>
         : <>
           <h3>Contract register</h3>
-          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => setCreating(true)}>Add contract or subscription</button>}
+          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => { setCandidate(undefined); setCreating(true); }}>Add contract or subscription</button>}
           {list?.length === 0 && <p>There are no visible contracts or subscriptions yet.</p>}
           {list === null && !error && <p role="status">Loading contracts…</p>}
           <ul className="contract-list">{list?.map(item => <li className="bill-row" key={item.id}>

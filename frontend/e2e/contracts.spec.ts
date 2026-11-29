@@ -70,3 +70,40 @@ test('review a rolling subscription, follow the alert, and record provider closu
   await expect(alert.getByRole('button')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
+
+test('candidate prefill is cleared after navigation and saving before manual creation', async ({ page }, info) => {
+  const merchant = 'Synthetic discovery ' + info.project.name + ' ' + Date.now();
+  await page.route('**/api/contracts/discover', route => route.fulfill({ json: [{
+    id: 'synthetic-candidate', accountId: 'synthetic-account', accountName: 'Synthetic cash',
+    merchant, currency: 'EUR', frequency: 'MONTHLY', typicalAmountMinor: 1299, amountSpreadPercent: 0,
+    charges: [{ date: '2026-09-01', amountMinor: 1299, transactionId: 'synthetic-transaction' }],
+    explanation: 'Synthetic candidate for form lifecycle regression',
+  }] }));
+  await page.goto('/');
+  await openWorkspace(page, 'Contracts & subscriptions');
+  const review = page.getByRole('button', { name: 'Review as subscription' });
+  const register = page.getByRole('button', { name: 'Contract register', exact: true });
+  const add = page.getByRole('button', { name: 'Add contract or subscription', exact: true });
+  const assertManual = async () => {
+    await add.click();
+    await expect(page.getByLabel('Contract name', { exact: true })).toHaveValue('');
+    await expect(page.getByLabel('Record type')).toHaveValue('CONTRACT');
+    await expect(page.getByLabel('Provider', { exact: true })).toHaveValue('');
+    await page.getByText('Linked bill or transaction', { exact: true }).click();
+    await expect(page.getByLabel('Transaction account', { exact: true })).toHaveValue('');
+  };
+  await review.click();
+  await expect(page.getByLabel('Contract name', { exact: true })).toHaveValue(merchant);
+  await register.click();
+  await assertManual();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await review.click();
+  await page.getByText('Linked bill or transaction', { exact: true }).click();
+  await expect(page.getByLabel('Transaction account', { exact: true })).toHaveValue('synthetic-account');
+  // This fixture tests form lifetime; remove the synthetic, nonpersisted reference before real saving.
+  await page.getByLabel('Transaction account', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: 'Save contract', exact: true }).click();
+  await expect(page.getByRole('heading', { name: merchant, exact: true })).toBeVisible();
+  await register.click();
+  await assertManual();
+});
