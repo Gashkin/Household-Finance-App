@@ -18,11 +18,13 @@ import org.springframework.web.server.ResponseStatusException;
 class ContractsController {
   private final ContractsService contracts;
   private final ContractAlerts alerts;
+  private final SubscriptionDiscoveryService discovery;
   private final ObjectMapper json;
 
-  ContractsController(ContractsService contracts, ContractAlerts alerts, ObjectMapper json) {
+  ContractsController(ContractsService contracts, ContractAlerts alerts, SubscriptionDiscoveryService discovery, ObjectMapper json) {
     this.contracts = contracts;
     this.alerts = alerts;
+    this.discovery = discovery;
     this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
@@ -49,6 +51,9 @@ class ContractsController {
 
   @GetMapping("/alerts")
   Object inbox() { return alerts.inbox(); }
+
+  @GetMapping("/discover")
+  Object discover() { return discovery.candidates(); }
 
   @PostMapping("/alerts/{id}/{termId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
