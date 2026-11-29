@@ -162,6 +162,9 @@ class ReviewEmails {
       var d = delivery(id);
       var p = preferences(d.user());
       if (!List.of("READY", "RETRY").contains(d.state())) return;
+      // The machine may have slept after reservation. Recheck the window at the IO boundary too.
+      if (d.first() == null || !d.first().plus(Duration.ofHours(12)).isAfter(clock.instant())
+          || d.first().isAfter(clock.instant())) { state(id, "UNKNOWN"); return; }
       if (p == null || !p.enabled() || !p.verified() || !p.address().equals(d.address())
           || !eligible(d.user(), d.contract(), d.term(), d.timing())) {
         state(id, "SUPPRESSED"); return;

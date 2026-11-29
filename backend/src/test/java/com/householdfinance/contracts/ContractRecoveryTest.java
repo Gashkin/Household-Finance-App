@@ -38,6 +38,7 @@ class ContractRecoveryTest {
     LocalDate snooze;
     byte[] currentBackup;
     byte[] legacyBackup;
+    byte[] versionEightBackup;
     try (var app = start("source")) {
       var service = app.getBean(ContractsService.class);
       var alerts = app.getBean(ContractAlerts.class);
@@ -67,6 +68,10 @@ class ContractRecoveryTest {
       var json = app.getBean(ObjectMapper.class);
       var parsed = json.readValue(BackupCrypto.decrypt(currentBackup, PASSPHRASE), WorkspaceBackupService.Archive.class);
       assertEquals(9, parsed.version());
+      var v8 = new LinkedHashMap<>(parsed.tables());
+      v8.remove("REVIEW_EMAIL_PREFERENCES");
+      v8.remove("REVIEW_EMAIL_DELIVERIES");
+      versionEightBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(8, parsed.createdAt(), v8)), PASSPHRASE);
       var legacy = new LinkedHashMap<>(parsed.tables());
       legacy.remove("HOUSEHOLD_CONTRACTS");
       legacy.remove("CONTRACT_REVIEW_ALERTS");
@@ -75,7 +80,12 @@ class ContractRecoveryTest {
       legacyBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(7, parsed.createdAt(), legacy)), PASSPHRASE);
     }
 
-    try (var app = start("source")) { assertRestored(app, snapshot, snooze); }
+    try (var app = start("source")) {
+      assertRestored(app, snapshot, snooze);
+      var jdbc = app.getBean(JdbcTemplate.class);
+      assertTrue(jdbc.queryForObject("SELECT ENABLED FROM REVIEW_EMAIL_PREFERENCES", Boolean.class));
+      assertEquals("RETRY", jdbc.queryForObject("SELECT STATE FROM REVIEW_EMAIL_DELIVERIES", String.class));
+    }
     try (var app = start("restored")) {
       app.getBean(WorkspaceBackupService.class).restore(currentBackup, PASSPHRASE, CONFIRM);
       assertRestored(app, snapshot, snooze);
@@ -90,6 +100,11 @@ class ContractRecoveryTest {
       assertEquals(1L, counts.get("ACCOUNTS"));
       assertEquals(0L, counts.get("HOUSEHOLD_CONTRACTS"));
       assertEquals(0L, counts.get("CONTRACT_REVIEW_ALERTS"));
+    }
+    try (var app = start("version-eight")) {
+      app.getBean(WorkspaceBackupService.class).restore(versionEightBackup, PASSPHRASE, CONFIRM);
+      assertRestored(app, snapshot, snooze);
+      assertEquals(0L, app.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM REVIEW_EMAIL_PREFERENCES", Long.class));
     }
   }
 
