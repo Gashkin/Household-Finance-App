@@ -8,6 +8,7 @@ Record term end, notice deadline, promotion expiry, price-change date and next c
 
 - Open **Review inbox** or use the unread review link in the workspace header. Open the term directly from the alert. You can mark it read, snooze, dismiss or reopen it. Dismissing an alert keeps the review in the inbox with its disposition.
 - Record your decision and any attempted provider action. For a renewal, switch or cancellation, record provider confirmation separately with its evidence and effective date. A renewal or switch creates a replacement term. A future outcome takes effect on its recorded date. Closed records can be reactivated with a new term.
+- After recording Renew, Switch or Cancel, use **Continue with provider** for [official billing-channel guidance](provider-action-guide.md). Preparing a link does not send an action. Complete the provider journey yourself and return to record what actually happened; provider confirmation is owner-recorded evidence, not an automated verification.
 - Link an existing recurring bill or supporting transaction when relevant. Once you have confirmed a change, open the linked bill in **Plan ahead**. Preview and apply the relevant effective-dated change there. The contract register does not write forecast charges, update schedules or contact the provider.
 
 ## Calendar and recovery

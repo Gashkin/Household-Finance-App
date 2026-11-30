@@ -166,6 +166,26 @@ class ContractsService {
         append(term.attempts(), attempt), null), null);
   }
 
+  @Transactional(readOnly = true)
+  public List<ProviderGuide.Route> providerRoutes(String id, String termId) {
+    var saved = visible(store, id);
+    AccessContext.requireEdit();
+    if (!AccessContext.owns(saved.owner())) AccessService.forbidden();
+    reviewing(saved, termId);
+    return ProviderGuide.routes();
+  }
+
+  @Transactional(readOnly = true)
+  public ProviderGuide.Guide providerGuide(String id, String termId, ProviderGuide.Input input) {
+    var saved = owned(id, input.revision());
+    var term = reviewing(saved, termId);
+    require(List.of(Decision.RENEW, Decision.SWITCH, Decision.CANCEL).contains(term.decision()),
+        "Record a renewal, switch or cancellation decision first");
+    require(input.channel() != null, "Choose who bills this subscription");
+    require(Boolean.TRUE.equals(input.acknowledged()), "Confirm the billing channel and that you will act with the provider yourself");
+    return ProviderGuide.prepare(term.decision(), input.channel());
+  }
+
   @Transactional
   public Detail confirm(String id, String termId, ConfirmInput input) {
     var saved = owned(id, input.revision());

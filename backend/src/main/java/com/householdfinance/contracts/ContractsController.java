@@ -111,6 +111,16 @@ class ContractsController {
     return contracts.attempt(id, termId, body(request, ContractsService.AttemptInput.class));
   }
 
+  @GetMapping("/{id}/terms/{termId}/provider-routes")
+  Object providerRoutes(@PathVariable String id, @PathVariable String termId) {
+    return contracts.providerRoutes(id, termId);
+  }
+
+  @PostMapping("/{id}/terms/{termId}/provider-guide")
+  Object providerGuide(@PathVariable String id, @PathVariable String termId, HttpServletRequest request) throws IOException {
+    return contracts.providerGuide(id, termId, body(request, ProviderGuide.Input.class));
+  }
+
   @PostMapping("/{id}/terms/{termId}/confirmation")
   Object confirmation(@PathVariable String id, @PathVariable String termId, HttpServletRequest request) throws IOException {
     return contracts.confirm(id, termId, body(request, ContractsService.ConfirmInput.class));
