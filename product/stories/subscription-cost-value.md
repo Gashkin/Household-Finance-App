@@ -13,6 +13,7 @@ Month-end schedules retain the original day (31 January → 28/29 February → 3
 Annual run-rate uses weekly ×52, monthly ×12, quarterly ×4, yearly ×1. One-off prices
 have no recurring run-rate. Prices need effective dates; trials and promotion boundaries
 must have known coverage. Missing prices/anchors and mixed currencies stay unavailable.
+Known fixed-term expiry without replacement coverage also makes a later forecast unavailable.
 Price revision recording dates are not price-effective dates. No FX conversion occurs.
 
 Keep, downgrade and cancel forecasts use owner assumptions. Enter an effective date,

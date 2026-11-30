@@ -37,6 +37,7 @@ class SubscriptionAnalysisTest {
     assertEquals("12.34",SubscriptionAnalysis.priceOn(terms,DAY.plusDays(10)).amount());
     assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,promo,new Price("12.34","EUR",null),UNKNOWN),DAY));
     assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,null,new Price("12.34","EUR",DAY.plusDays(1)),UNKNOWN),DAY));
+    assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,new Price("0.00","EUR",DAY),new Price("12.34","EUR",DAY),UNKNOWN),DAY));
   }
   @Test void unconfirmedScenarioWorksButUnknownFeeAndMixedCurrencyDoNotBecomeZero() {
     var record=new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(terms(Frequency.MONTHLY,null,new Price("10.00","EUR",DAY.minusYears(1)),UNKNOWN))));
@@ -73,5 +74,10 @@ class SubscriptionAnalysisTest {
     var estimates=SubscriptionAnalysis.scenarios(new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(late))),input(new Price("0.00","EUR",null)),DAY);
     assertNotNull(estimates.getFirst().cost());assertNull(estimates.get(2).cost());
     assertTrue(estimates.get(2).reason().contains("deadline"));
+    var fixed=new Terms(current.provider(),current.plan(),TermType.FIXED,current.start(),true,
+        new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(1),"Synthetic term end",null),UNKNOWN,UNKNOWN,UNKNOWN,
+        current.nextCharge(),DAY,null,null,current.frequency(),null,current.standardPrice(),null,null,null);
+    assertNull(SubscriptionAnalysis.scenarios(new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(fixed))),input(null),DAY).getFirst().cost());
+    assertNull(SubscriptionAnalysis.annual(fixed,DAY.plusDays(2)));
   }
 }

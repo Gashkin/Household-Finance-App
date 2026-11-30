@@ -58,6 +58,21 @@ class ContractRecoveryTest {
       assertEquals(input,app.getBean(SubscriptionAnalysis.class).load(id).input());
       assertNull(app.getBean(SubscriptionAnalysis.class).load(id).actual());
     }
+    try(var app=start("analysis-invalid")) {
+      var json=app.getBean(ObjectMapper.class);
+      var archive=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(BackupCrypto.decrypt(encrypted,PASSPHRASE));
+      var table=archive.at("/tables/HOUSEHOLD_CONTRACTS");
+      int payload=-1;for(int n=0;n<table.path("columns").size();n++)if(table.path("columns").get(n).asText().equals("PAYLOAD"))payload=n;
+      var row=(com.fasterxml.jackson.databind.node.ArrayNode)table.path("rows").get(0);
+      var record=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(row.get(payload).asText());
+      ((com.fasterxml.jackson.databind.node.ObjectNode)record.path("analysis")).put("uses",-1);
+      row.set(payload,json.getNodeFactory().textNode(json.writeValueAsString(record)));
+      var invalid=BackupCrypto.encrypt(json.writeValueAsBytes(archive),PASSPHRASE);
+      var backup=app.getBean(WorkspaceBackupService.class);var before=backup.counts();
+      assertThrows(IllegalArgumentException.class,()->backup.restore(invalid,PASSPHRASE,CONFIRM));
+      assertEquals(before,backup.counts());
+      assertEquals(0,app.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM HOUSEHOLD_CONTRACTS",Integer.class));
+    }
     try(var app=start("analysis-legacy")) {
       var json=app.getBean(ObjectMapper.class);
       var archive=json.readValue(BackupCrypto.decrypt(encrypted,PASSPHRASE),WorkspaceBackupService.Archive.class);

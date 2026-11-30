@@ -357,7 +357,8 @@ class ContractsJourneyTest {
     call("PUT",path,owner,new SubscriptionAnalysis.Request(5L,input),400);
     assertEquals(5,call("GET",root,owner,null,200).path("revision").asInt());
     call("POST",root+"/sharing",owner,new ContractsService.Sharing(5L,false),200);
-    call("GET",path+"/export",reader,null,404);
+    call("GET",path+"/export",reader,null,401);
+    call("GET",path+"/export",login("costreader",MEMBER),null,404);
   }
 
   @Test

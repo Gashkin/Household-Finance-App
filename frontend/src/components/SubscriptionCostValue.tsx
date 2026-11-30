@@ -111,6 +111,7 @@ export function SubscriptionCostValue({ detail, today, canEdit, changed }: {
         <button type="submit">Recalculate cost and value</button>
       </fieldset></form>
       {view?.input && <>
+        <p>Calculation snapshot for the displayed inputs. Recalculate after source changes; saving a decision rechecks them.</p>
         <ul>{view.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
         <p>Recorded spend {view.input.from} through {view.input.to}: <strong>{money(view.actual)}</strong> · {view.charges} charges · {view.refunds} refunds.</p>
         <p>Recorded spend per reported use: <strong>{money(view.perUse)}</strong>. Selected-evidence coverage only.</p>

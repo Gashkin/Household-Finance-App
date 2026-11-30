@@ -187,6 +187,7 @@ public class SubscriptionAnalysis {
   }
 
   static Total annual(Terms t,LocalDate day) {
+    if(t.type()==TermType.FIXED && t.termEnd().certainty()!=Certainty.UNKNOWN && day.isAfter(t.termEnd().date()))return null;
     var p=priceOn(t,day); if(p==null || t.frequency()==null)return null;
     int multiplier=switch(t.frequency()){case WEEKLY->52;case MONTHLY->12;case QUARTERLY->4;case YEARLY->1;case ONE_OFF->0;};
     return multiplier==0 ? null : new Total(new BigDecimal(p.amount()).multiply(BigDecimal.valueOf(multiplier)).toPlainString(),p.currency());
@@ -199,6 +200,7 @@ public class SubscriptionAnalysis {
         && (standardFrom==null || standardFrom.isBefore(t.priceChange().date()))) return null;
     if(promo!=null && standardFrom==null && t.promotion().certainty()==Certainty.VERIFIED)
       standardFrom=t.promotion().date().plusDays(1);
+    if(promo!=null && promo.effectiveFrom()!=null && standardFrom!=null && !promo.effectiveFrom().isBefore(standardFrom))return null;
     if(standard!=null && standardFrom!=null && !day.isBefore(standardFrom))return standard;
     if(promo!=null) {
       if(promo.effectiveFrom()==null || day.isBefore(promo.effectiveFrom()) || standardFrom==null)return null;
@@ -237,6 +239,8 @@ public class SubscriptionAnalysis {
       if(t.confirmation()!=null && t.confirmation().outcome()==Outcome.CANCELLED && !t.confirmation().effective().isAfter(end))end=t.confirmation().effective().minusDays(1);
       var begin=from.isAfter(terms.start()) ? from : terms.start();
       if(end.isBefore(begin))continue;
+      require(terms.type()!=TermType.FIXED || terms.termEnd().certainty()==Certainty.UNKNOWN
+          || !end.isAfter(terms.termEnd().date()),"Forecast extends beyond a fixed term; replacement price and term coverage are unknown");
       require(terms.nextCharge().certainty()!=Certainty.UNKNOWN && terms.nextCharge().date()!=null && !terms.nextCharge().date().isBefore(terms.start()),"Next-charge date is missing or precedes the term");
       for(var date:occurrences(terms.nextCharge().date(),terms.frequency(),begin,end)) {
         var p=priceOn(terms,date); require(p!=null,"Price or promotional coverage is unknown for a scheduled charge");
@@ -269,6 +273,7 @@ public class SubscriptionAnalysis {
         var notice=record.asOf(i.changeDate()).terms().notice();
         require(notice.certainty()!=Certainty.VERIFIED || !notice.date().isBefore(today),"Verified notice deadline has passed; this assumed change date is not established as feasible");
         require(i.fee()!=null,"Exit/change fee is unknown; explicitly enter zero when assuming no fee");
+        require(i.fee().effectiveFrom()==null || !i.fee().effectiveFrom().isAfter(i.changeDate()),"The entered fee is not effective on the assumed change date");
         var revised=new ArrayList<>(charges.stream().filter(c -> c.day().isBefore(i.changeDate())).toList());
         revised.add(new Charge(i.changeDate(),i.fee()));
         if(choice.equals("DOWNGRADE")) {
