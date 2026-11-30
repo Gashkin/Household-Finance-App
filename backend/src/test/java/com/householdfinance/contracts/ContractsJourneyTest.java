@@ -229,6 +229,91 @@ class ContractsJourneyTest {
     assertTrue(call("GET", API + "/alerts", signedInAgain, null, 200).path("notifications").isEmpty());
   }
 
+  @Test
+  void providerHandoffRequiresApprovalAndCurrentDecisionWithoutChangingAnyRecords() throws Exception {
+    var bill = seedBill();
+    var created = call("POST", API, owner, createInput("Synthetic guide", terms("Synthetic Video",
+        JULY.minusMonths(1), UNKNOWN, UNKNOWN, JULY, true, bill)), 201);
+    String root = API + "/" + id(created);
+    String path = root + "/terms/" + term(created);
+    var input = new ProviderGuide.Input(1L, ProviderGuide.Channel.NETFLIX, true);
+    call("POST", path + "/provider-guide", owner, input, 400);
+    call("POST", path + "/decision", owner,
+        new ContractsService.DecisionInput(1L, Decision.CANCEL, JULY, "Synthetic decision"), 200);
+    var before = call("GET", root, owner, null, 200);
+    var forecast = call("GET", "/api/forecast/commitments", owner, null, 200);
+    var ledgerBefore = jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES");
+    var auditBefore = jdbc.queryForList("SELECT * FROM LEDGER_AUDIT");
+    var alertsBefore = jdbc.queryForList("SELECT * FROM CONTRACT_REVIEW_ALERTS");
+    call("POST", path + "/provider-guide", owner, input, 409);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(2L, ProviderGuide.Channel.NETFLIX, false), 400);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(2L, ProviderGuide.Channel.NETFLIX, null), 400);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(2L, null, true), 400);
+    call("POST", path + "/provider-guide", owner, Map.of("revision", 2, "channel", "https://untrusted.invalid", "acknowledged", true), 400);
+    call("POST", path + "/provider-guide", owner, Map.of("revision", 2, "channel", "NETFLIX", "acknowledged", true, "url", "https://untrusted.invalid"), 400);
+    call("GET", path + "/provider-routes", owner, null, 200);
+    for (var channel : ProviderGuide.Channel.values()) {
+      var approved = new ProviderGuide.Input(2L, channel, true);
+      var guide = call("POST", path + "/provider-guide", owner, approved, 200);
+      assertEquals(guide, call("POST", path + "/provider-guide", owner, approved, 200));
+      assertEquals("CANCEL", guide.path("action").asText());
+      assertTrue(guide.toString().contains("does not send a request"));
+      if (channel == ProviderGuide.Channel.OTHER) assertTrue(guide.path("url").isNull());
+      else {
+        var uri = java.net.URI.create(guide.path("url").asText());
+        assertEquals("https", uri.getScheme());
+        assertNull(uri.getQuery());
+        assertTrue(Set.of("help.netflix.com", "support.spotify.com", "support.google.com", "support.apple.com", "www.paypal.com").contains(uri.getHost()));
+      }
+      assertFalse(guide.toString().contains(bill.accountId()));
+      assertFalse(guide.toString().contains(id(created)));
+    }
+    assertEquals(before, call("GET", root, owner, null, 200));
+    assertEquals(forecast, call("GET", "/api/forecast/commitments", owner, null, 200));
+    assertEquals(ledgerBefore, jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES"));
+    assertEquals(auditBefore, jdbc.queryForList("SELECT * FROM LEDGER_AUDIT"));
+    assertEquals(alertsBefore, jdbc.queryForList("SELECT * FROM CONTRACT_REVIEW_ALERTS"));
+    // A prepared guide cannot keep authorizing an old decision after an edit.
+    call("POST", path + "/decision", owner, new ContractsService.DecisionInput(2L, Decision.KEEP, JULY, null), 200);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(2L, ProviderGuide.Channel.NETFLIX, true), 409);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(3L, ProviderGuide.Channel.NETFLIX, true), 400);
+    assertEquals(0, call("GET", root, owner, null, 200).at("/terms/0/term/attempts").size());
+  }
+
+  @Test
+  void providerGuideDeniesOtherUsersAndConfirmedOrUnreviewableTerms() throws Exception {
+    var editor = enrol("guideeditor", "EDITOR");
+    var reader = enrol("guidereader", "READER");
+    var created = call("POST", API, owner, createInput("Synthetic owner only guide",
+        terms("Synthetic service", JULY, UNKNOWN, UNKNOWN, JULY, true, null)), 201);
+    String root = API + "/" + id(created);
+    String path = root + "/terms/" + term(created);
+    call("POST", path + "/decision", owner, new ContractsService.DecisionInput(1L, Decision.RENEW, JULY, null), 200);
+    call("POST", root + "/sharing", owner, new ContractsService.Sharing(2L, true), 200);
+    var approved = new ProviderGuide.Input(3L, ProviderGuide.Channel.APPLE, true);
+    var before = call("GET", root, owner, null, 200);
+    for (Cookie other : List.of(reader, editor)) {
+      call("GET", path + "/provider-routes", other, null, 403);
+      call("POST", path + "/provider-guide", other, approved, 403);
+    }
+    call("POST", path + "/provider-guide", null, approved, 401);
+    assertEquals(before, call("GET", root, owner, null, 200));
+    assertEquals("RENEW", call("POST", path + "/provider-guide", owner, approved, 200).path("action").asText());
+    var next = terms("Synthetic service", JULY.plusDays(1), UNKNOWN, UNKNOWN, JULY, true, null);
+    call("POST", path + "/confirmation", owner, new ContractsService.ConfirmInput(3L, Outcome.RENEWED,
+        JULY, JULY.plusDays(1), "Synthetic provider reference", next), 200);
+    call("POST", path + "/provider-guide", owner, new ProviderGuide.Input(4L, ProviderGuide.Channel.APPLE, true), 400);
+    call("GET", path + "/provider-routes", owner, null, 400);
+    var current = call("GET", root, owner, null, 200);
+    assertEquals(2, current.path("terms").size());
+    assertEquals(0, current.at("/terms/0/term/attempts").size());
+    String latest = root + "/terms/" + term(current);
+    call("PUT", latest, owner, new ContractsService.Edit(4L, "Synthetic owner only guide", null,
+        terms("Synthetic service", JULY.plusDays(1), UNKNOWN, UNKNOWN, null, false, null)), 200);
+    call("POST", latest + "/provider-guide", owner, new ProviderGuide.Input(5L, ProviderGuide.Channel.APPLE, true), 400);
+    assertEquals(5, call("GET", root, owner, null, 200).path("revision").asLong());
+  }
+
   private JsonNode notification(Cookie cookie) throws Exception {
     return call("GET", API + "/alerts", cookie, null, 200).at("/notifications/0");
   }

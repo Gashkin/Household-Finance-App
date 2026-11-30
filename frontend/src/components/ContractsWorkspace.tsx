@@ -6,6 +6,7 @@ import {
 } from '../api/contracts';
 import { dateFields, emptyTerms, label, priceFields, TermsEditor } from './ContractTerms';
 import { ReviewEmailSettings } from './ReviewEmailSettings';
+import { ProviderActionGuide } from './ProviderActionGuide';
 
 const decisions: Decision[] = ['UNDECIDED', 'KEEP', 'RENEW', 'SWITCH', 'CANCEL'];
 const outcomes: Outcome[] = ['RENEWED', 'SWITCHED', 'CANCELLED'];
@@ -18,7 +19,7 @@ function newRequestId() {
 const defaultAssessment: Assessment = { usage: 'UNKNOWN', closing: 'UNDECIDED', notes: null };
 
 type Mutation = (path: string, body: unknown, method?: string) => Promise<void>;
-type Mode = 'edit' | 'decision' | 'attempt' | 'confirmation' | 'reactivate';
+type Mode = 'edit' | 'decision' | 'attempt' | 'confirmation' | 'reactivate' | 'provider';
 
 function ContractForm({ detail, today, save, back, candidate }: { detail?: Detail; today: string; save: Mutation; back: () => void; candidate?: SubscriptionCandidate }) {
   const latest = detail ? last(detail.terms) : undefined;
@@ -75,7 +76,7 @@ function revealInvalidField(event: FormEvent<HTMLFormElement>) {
 }
 
 function LifecycleForm({ mode, detail, view, today, save, back }: {
-  mode: Exclude<Mode, 'edit'>; detail: Detail; view: TermView; today: string; save: Mutation; back: () => void;
+  mode: Exclude<Mode, 'edit' | 'provider'>; detail: Detail; view: TermView; today: string; save: Mutation; back: () => void;
 }) {
   const term = view.term;
   const root = '/' + detail.summary.id;
@@ -114,6 +115,7 @@ function LifecycleForm({ mode, detail, view, today, save, back }: {
 
   return <form className="contract-form" onSubmit={submit} onInvalid={revealInvalidField}>
     <h4>{title}</h4>
+    {confirmation && <p>Record evidence you received from the provider, including its reference and effective date. The app does not independently verify this confirmation.</p>}
     <div className="contract-fields">
       {mode === 'decision' && <label>Decision<select value={decision} onChange={event => setDecision(event.target.value as Decision)}>
         {decisions.map(value => <option key={value} value={value}>{label(value)}</option>)}
@@ -194,7 +196,7 @@ function TermDetails({ view, today }: { view: TermView; today: string }) {
       {term.decisions.map((entry, i) => <li key={'decision' + i}>{entry.date} · Decision: {label(entry.decision)}{entry.evidence && ' · ' + entry.evidence}</li>)}
       {term.attempts.map((entry, i) => <li key={'attempt' + i}>{entry.date} · Attempted: {label(entry.action)} · {entry.evidence}</li>)}
       {confirmation
-        ? <li>Provider confirmed {label(confirmation.outcome).toLowerCase()} on {confirmation.date}, effective {confirmation.effective} · {confirmation.evidence}</li>
+        ? <li>Provider confirmed {label(confirmation.outcome).toLowerCase()} on {confirmation.date}, effective {confirmation.effective} · {confirmation.evidence} · Owner-recorded evidence; not independently verified by the app.</li>
         : <li>Awaiting provider confirmation if the service changes.</li>}
     </ul>
   </>;
@@ -402,9 +404,13 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
               {selected.term.terms.reviewEnabled && <button type="button" onClick={() => setMode('decision')}>Review decision</button>}
               {chosenDecision && ['RENEW', 'SWITCH', 'CANCEL'].includes(chosenDecision) &&
                 <button type="button" onClick={() => setMode('attempt')}>Log attempted action</button>}
+              {selected.term.terms.reviewEnabled && chosenDecision && ['RENEW', 'SWITCH', 'CANCEL'].includes(chosenDecision) &&
+                <button type="button" onClick={() => setMode('provider')}>Continue with provider</button>}
               <button type="button" onClick={() => setMode('confirmation')}>Record provider confirmation</button>
             </div>}
-            {mode && <LifecycleForm key={mode} mode={mode} detail={current} view={selected} today={today} save={save} back={() => setMode(null)} />}
+            {mode === 'provider' && <ProviderActionGuide key={current.revision + selected.term.id} detail={current} view={selected}
+              back={() => setMode(null)} attempt={() => setMode('attempt')} confirm={() => setMode('confirmation')} />}
+            {mode && mode !== 'provider' && <LifecycleForm key={mode} mode={mode} detail={current} view={selected} today={today} save={save} back={() => setMode(null)} />}
           </div> : <p role="status">Contract term unavailable.</p>}
         </>}
       </>}
