@@ -37,8 +37,9 @@ export function SubscriptionCostValue({ detail, today, canEdit, changed }: {
     return () => { live = false; generation.current++; };
   }, [root]);
   function update(next: Input) {
+    const periodChanged = next.from !== input.from || next.to !== input.to;
+    if (periodChanged) { next = { ...next, uses: null, usageNote: null }; setRows([]); }
     generation.current++; setInput(next); setView(null); setError('');
-    if (next.from !== input.from || next.to !== input.to) setRows([]);
   }
   async function calculate(event?: FormEvent) {
     event?.preventDefault(); if (busy) return;

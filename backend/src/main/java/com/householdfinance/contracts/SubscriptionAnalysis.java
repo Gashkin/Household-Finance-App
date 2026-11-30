@@ -82,8 +82,9 @@ public class SubscriptionAnalysis {
         "Choose a comparison and an explicit lifecycle decision");
     require(view.warnings().stream().noneMatch(w -> w.startsWith("Selected evidence changed")),"Selected evidence changed. Recalculate.");
     var scenario=view.scenarios().stream().filter(s -> s.choice().equals(request.choice())).findFirst().orElseThrow();
+    var estimatedCost=scenario.cost()==null ? "unavailable" : scenario.cost().amount()+" "+scenario.cost().currency();
     var evidence="Cost comparison "+request.choice()+"; "+input.horizonStart()+" to "+input.horizonEnd()
-        +"; estimated cost "+Objects.toString(scenario.cost(),"unavailable")+"; not provider confirmation. Assumptions: "
+        +"; estimated cost "+estimatedCost+"; not provider confirmation. Assumptions: "
         +Objects.toString(input.assumption(),"none")+". "+Objects.toString(text(request.evidence(),250),"");
     return lifecycle.decide(id,saved.record().latest().id(),new ContractsService.DecisionInput(
         saved.revision(),request.decision(),clock.today(),evidence));

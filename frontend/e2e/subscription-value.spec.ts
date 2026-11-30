@@ -47,6 +47,9 @@ test('compare subscription choices without provider action, save and reload date
   await panel.getByLabel('Assumed exit or change fee', { exact: true }).fill('0.00');
   await panel.getByLabel('Scenario assumptions and sources').fill('Synthetic advertised plan; effective date and zero fee assumed.');
   await panel.getByLabel('Reported uses in this exact spend period').fill('4');
+  await panel.getByLabel('Recorded spend from').fill(new Date(Date.parse(today) - 31 * 86400000).toISOString().slice(0, 10));
+  await expect(panel.getByLabel('Reported uses in this exact spend period')).toHaveValue('');
+  await panel.getByLabel('Reported uses in this exact spend period').fill('4');
   await panel.getByLabel('Usage count source or note').fill('Synthetic dated usage diary');
   await panel.getByRole('button', { name: 'Recalculate cost and value' }).click();
   await expect(panel.getByText('No charge evidence selected. Actual spend is unavailable.')).toBeVisible();
