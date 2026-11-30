@@ -314,6 +314,119 @@ class ContractsJourneyTest {
     assertEquals(5, call("GET", root, owner, null, 200).path("revision").asLong());
   }
 
+  @Test
+  void subscriptionAnalysisTracksRefundsRejectsStaleSourcesAndKeepsPrivateEvidenceOutOfSharedExports() throws Exception {
+    var reader=enrol("costreader","READER");
+    var created=call("POST",API,owner,createInput("Synthetic cost review",terms("Synthetic service",JULY.minusMonths(1),UNKNOWN,UNKNOWN,JULY,true,null)),201);
+    String root=API+"/"+id(created), path=root+"/analysis";
+    var account=UUID.randomUUID().toString(); var debit=UUID.randomUUID().toString(); var refund=UUID.randomUUID().toString();
+    jdbc.update("INSERT INTO LEDGER_ACCOUNTS(ID,OWNER_ID,SHARED,NAME,KIND,OPENING_DATE,OPENING_MINOR,SOURCE,REVISION) VALUES(?,'owner',FALSE,'Synthetic cash','CASH',?,0,'Synthetic',0)",account,JULY.minusMonths(1));
+    for(var row:List.of(new Object[]{debit,-1200L},new Object[]{refund,200L})) jdbc.update("INSERT INTO LEDGER_ENTRIES(ID,ACCOUNT_ID,REFERENCE,ACTIVITY_DATE,DESCRIPTION,AMOUNT_MINOR,STATUS,KIND,SOURCE,REVIEW_STATE) VALUES(?,?,?,?,?,?,'BOOKED','ACTIVITY','Synthetic','CONFIRMED')",row[0],account,row[0],JULY.minusDays(1),"Synthetic selected source",row[1]);
+    var unrelated=UUID.randomUUID().toString();
+    jdbc.update("INSERT INTO LEDGER_ENTRIES(ID,ACCOUNT_ID,REFERENCE,ACTIVITY_DATE,DESCRIPTION,AMOUNT_MINOR,STATUS,KIND,SOURCE,REVIEW_STATE) VALUES(?,?,?,?,'Synthetic unrelated source',-9900,'BOOKED','ACTIVITY','Synthetic','CONFIRMED')",unrelated,account,unrelated,JULY.minusDays(1));
+    var input=new SubscriptionAnalysis.Input(JULY.minusDays(30),JULY,List.of(debit,refund),4,"Synthetic dated diary",JULY,JULY.plusDays(60),JULY.plusDays(30),new Price("5.00","EUR",JULY.plusDays(30)),Frequency.MONTHLY,new Price("0.00","EUR",null),"Synthetic owner assumption");
+    var before=call("GET",root,owner,null,200);
+    var ledgerBefore=jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES");
+    var fractional=(com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(new SubscriptionAnalysis.Request(1L,input));
+    ((com.fasterxml.jackson.databind.node.ObjectNode)fractional.path("input")).put("uses",1.5);
+    call("POST",path+"/preview",owner,fractional,400);
+    call("POST",path+"/preview",null,new SubscriptionAnalysis.Request(1L,input),401);
+    call("POST",path+"/preview",reader,new SubscriptionAnalysis.Request(1L,input),403);
+    var preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(1L,input),200);
+    assertEquals("10.00",preview.at("/actual/amount").asText());
+    assertEquals("2.50",preview.at("/perUse/amount").asText());
+    assertEquals(1,preview.path("charges").asInt()); assertEquals(1,preview.path("refunds").asInt());
+    assertEquals(before,call("GET",root,owner,null,200));
+    jdbc.update("UPDATE LEDGER_ENTRIES SET AMOUNT_MINOR=-1300 WHERE ID=?",debit);
+    call("POST",path+"/decision",owner,new SubscriptionAnalysis.Reviewed(1L,input,preview.path("fingerprint").asText(),Decision.CANCEL,"CANCEL",null),409);
+    assertEquals(before,call("GET",root,owner,null,200));
+    jdbc.update("UPDATE LEDGER_ENTRIES SET AMOUNT_MINOR=-1200 WHERE ID=?",debit);
+    var saved=call("PUT",path,owner,new SubscriptionAnalysis.Request(1L,input),200);
+    assertEquals(2,saved.path("revision").asInt());
+    var exported=call("GET",path+"/export",owner,null,200);
+    assertEquals(2,exported.path("eligible").size());
+    assertFalse(exported.toString().contains("Synthetic unrelated source"));
+    call("PUT",path,owner,new SubscriptionAnalysis.Request(1L,input),409);
+    call("POST",root+"/sharing",owner,new ContractsService.Sharing(2L,true),200);
+    var shared=call("GET",path+"/export",reader,null,200);
+    assertTrue(shared.path("input").isNull()); assertTrue(shared.path("actual").isNull()); assertEquals(0,shared.path("eligible").size());
+    assertFalse(shared.toString().contains("Synthetic selected source"));
+    call("POST",path+"/preview",reader,new SubscriptionAnalysis.Request(3L,input),403);
+    call("PUT",root+"/terms/"+term(created),owner,new ContractsService.Edit(3L,"Synthetic renamed",null,null),200);
+    assertEquals("Synthetic dated diary",call("GET",path,owner,null,200).at("/input/usageNote").asText());
+    preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(4L,input),200);
+    call("POST",path+"/decision",owner,new SubscriptionAnalysis.Reviewed(4L,input,preview.path("fingerprint").asText(),Decision.CANCEL,"CANCEL","Synthetic review"),200);
+    assertEquals("ACTIVE",call("GET",root,owner,null,200).at("/summary/status").asText());
+    assertEquals("Synthetic dated diary",call("GET",path,owner,null,200).at("/input/usageNote").asText());
+    assertEquals(ledgerBefore,jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES"));
+    jdbc.update("UPDATE LEDGER_ENTRIES SET REVIEW_STATE='PROVISIONAL' WHERE ID=?",debit);
+    var stale=call("GET",path,owner,null,200);
+    assertTrue(stale.path("actual").isNull());assertTrue(stale.path("perUse").isNull());
+    call("PUT",path,owner,new SubscriptionAnalysis.Request(5L,input),400);
+    assertEquals(5,call("GET",root,owner,null,200).path("revision").asInt());
+    call("POST",root+"/sharing",owner,new ContractsService.Sharing(5L,false),200);
+    call("GET",path+"/export",reader,null,401);
+    call("GET",path+"/export",login("costreader",MEMBER),null,404);
+  }
+
+  @Test
+  void directComparedDecisionKeepsImmutablePublicAssumptionsAfterAnalysisAndPriceEdits() throws Exception {
+    var reader=enrol("snapshotreader","READER");
+    var terms=new Terms("Synthetic snapshot service","Plan",TermType.ROLLING,JULY.minusMonths(1),true,
+        UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,verified(JULY),JULY,null,null,Frequency.MONTHLY,
+        null,new Price("12.00","EUR",JULY.minusMonths(1)),null,null,null);
+    var created=call("POST",API,owner,createInput("Synthetic decision snapshot",terms),201);
+    String root=API+"/"+id(created), path=root+"/analysis";
+    var input=new SubscriptionAnalysis.Input(JULY.minusDays(30),JULY,List.of(),7,"PRIVATE usage diary",
+        JULY,JULY.plusMonths(2).minusDays(1),JULY.plusDays(15),new Price("6.00","EUR",JULY.plusDays(15)),
+        Frequency.MONTHLY,new Price("2.00","EUR",null),"Synthetic advertised offer");
+    var preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(1L,input),200);
+    var decided=call("POST",path+"/decision",owner,new SubscriptionAnalysis.Reviewed(1L,input,
+        preview.path("fingerprint").asText(),Decision.RENEW,"DOWNGRADE",null),200);
+    var snapshot=decided.at("/terms/0/term/decisions/0/comparison");
+    assertEquals(JULY.plusDays(15).toString(),snapshot.path("changeDate").asText());
+    assertEquals("6.00",snapshot.at("/alternative/amount").asText());
+    assertEquals("MONTHLY",snapshot.path("alternativeFrequency").asText());
+    assertEquals("2.00",snapshot.at("/fee/amount").asText());
+    assertEquals("12.00",snapshot.at("/basis/0/terms/standardPrice/amount").asText());
+    assertTrue(decided.at("/terms/0/term/decisions/0/evidence").asText().contains("26.00 EUR"));
+    assertTrue(call("GET",path,owner,null,200).path("input").isNull());
+    var changed=new SubscriptionAnalysis.Input(input.from(),input.to(),List.of(),9,"PRIVATE changed diary",
+        input.horizonStart(),input.horizonEnd(),JULY.plusDays(20),new Price("99.00","EUR",JULY.plusDays(20)),
+        Frequency.YEARLY,new Price("5.00","EUR",null),"Changed assumptions");
+    call("PUT",path,owner,new SubscriptionAnalysis.Request(2L,changed),200);
+    var revised=new Terms(terms.provider(),terms.plan(),terms.type(),terms.start(),true,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,
+        verified(JULY),JULY,null,null,Frequency.MONTHLY,null,new Price("30.00","EUR",terms.start()),null,null,null);
+    call("PUT",root+"/terms/"+term(created),owner,new ContractsService.Edit(3L,"Synthetic decision snapshot",null,revised),200);
+    assertEquals(snapshot,call("GET",root,owner,null,200).at("/terms/0/term/decisions/0/comparison"));
+    call("POST",root+"/sharing",owner,new ContractsService.Sharing(4L,true),200);
+    var exported=call("GET",API+"/export",reader,null,200).get(0);
+    assertEquals(snapshot,exported.at("/terms/0/term/decisions/0/comparison"));
+    assertFalse(exported.toString().contains("PRIVATE"));
+    assertFalse(snapshot.has("transactionIds"));assertFalse(snapshot.has("uses"));
+    assertTrue(snapshot.at("/basis/0/terms/references").isNull());
+  }
+
+  @Test
+  void concurrentAnalysisSavesAllowOneWinnerAndNoLifecycleSideEffects() throws Exception {
+    var created=call("POST",API,owner,createInput("Synthetic concurrent value",terms("Synthetic service",JULY,UNKNOWN,UNKNOWN,JULY,true,null)),201);
+    String root=API+"/"+id(created);
+    var input=new SubscriptionAnalysis.Input(JULY.minusDays(1),JULY,List.of(),0,"Synthetic",JULY,JULY.plusDays(10),null,null,null,null,null);
+    var ready=new java.util.concurrent.CountDownLatch(2); var go=new java.util.concurrent.CountDownLatch(1);
+    java.util.function.Supplier<Integer> write=()->{
+      ready.countDown(); try {go.await();return mvc.perform(MockMvcRequestBuilders.put(root+"/analysis").cookie(owner)
+          .header("X-Workspace-Request","1").contentType("application/json")
+          .content(json.writeValueAsBytes(new SubscriptionAnalysis.Request(1L,input)))).andReturn().getResponse().getStatus();
+      }catch(Exception e){throw new RuntimeException(e);}
+    };
+    var first=java.util.concurrent.CompletableFuture.supplyAsync(write);var second=java.util.concurrent.CompletableFuture.supplyAsync(write);
+    assertTrue(ready.await(10,java.util.concurrent.TimeUnit.SECONDS));go.countDown();
+    assertEquals(Set.of(200,409),Set.of(first.get(30,java.util.concurrent.TimeUnit.SECONDS),second.get(30,java.util.concurrent.TimeUnit.SECONDS)));
+    var result=call("GET",root,owner,null,200);assertEquals(2,result.path("revision").asInt());
+    assertEquals(0,result.at("/terms/0/term/decisions").size());assertEquals(0,result.at("/terms/0/term/attempts").size());
+    assertTrue(result.at("/terms/0/term/confirmation").isNull());
+  }
+
   private JsonNode notification(Cookie cookie) throws Exception {
     return call("GET", API + "/alerts", cookie, null, 200).at("/notifications/0");
   }

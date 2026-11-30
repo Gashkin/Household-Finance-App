@@ -883,3 +883,19 @@ body {
 .contract-history, .contract-alert p { overflow-wrap: anywhere; }
 .contract-snooze { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .contract-review-link { display: inline-block; margin: .4rem 0; }
+.contracts-workspace .contract-workspace-body { width: 100%; max-width: 100%; box-sizing: border-box; }
+.contracts-workspace .contract-workspace-body > .bill-row { width: 100%; max-width: 100%; box-sizing: border-box; }
+.contracts-workspace h3 { overflow-wrap: anywhere; max-width: 100%; }
+.contracts-workspace .subscription-analysis { flex: 0 1 100%; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow-wrap: anywhere; }
+.analysis-table { overflow-x: auto; max-width: 100%; margin: 1rem 0; }
+.analysis-table table { border-collapse: collapse; width: 100%; min-width: 32rem; }
+.analysis-table th, .analysis-table td { padding: .65rem; border-bottom: 1px solid #b9c8cf; text-align: left; vertical-align: top; }
+.analysis-table th, .analysis-table td { overflow-wrap: normal; }
+.analysis-table tbody th, .analysis-table td:nth-child(2), .analysis-table td:nth-child(3) { white-space: nowrap; }
+.contracts-workspace .subscription-analysis fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; margin-block: 1rem; }
+.subscription-analysis .contract-fields { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.subscription-analysis input:not([type="checkbox"]), .subscription-analysis select, .subscription-analysis textarea { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.subscription-analysis fieldset > label { display: grid; gap: .25rem; }
+.subscription-analysis .contract-list label { display: flex; flex-direction: row; align-items: flex-start; gap: .5rem; }
+.subscription-analysis .contract-list input[type="checkbox"] { width: auto; flex: 0 0 auto; }
+.subscription-analysis .contract-list { max-height: 20rem; overflow-y: auto; }
