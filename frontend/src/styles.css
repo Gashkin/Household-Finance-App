@@ -890,6 +890,8 @@ body {
 .analysis-table { overflow-x: auto; max-width: 100%; margin: 1rem 0; }
 .analysis-table table { border-collapse: collapse; width: 100%; min-width: 32rem; }
 .analysis-table th, .analysis-table td { padding: .65rem; border-bottom: 1px solid #b9c8cf; text-align: left; vertical-align: top; }
+.analysis-table th, .analysis-table td { overflow-wrap: normal; }
+.analysis-table tbody th, .analysis-table td:nth-child(2), .analysis-table td:nth-child(3) { white-space: nowrap; }
 .contracts-workspace .subscription-analysis fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; margin-block: 1rem; }
 .subscription-analysis .contract-fields { width: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
 .subscription-analysis input:not([type="checkbox"]), .subscription-analysis select, .subscription-analysis textarea { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
