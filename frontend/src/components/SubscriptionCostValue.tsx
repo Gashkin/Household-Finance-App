@@ -74,7 +74,7 @@ export function SubscriptionCostValue({ detail, today, canEdit, changed }: {
     {view && <p>Current annualised recurring estimate: <strong>{money(view.annualRunRate)}</strong>.</p>}
     <p>Annualisation: weekly × 52, monthly × 12, quarterly × 4, yearly × 1. One-off prices have no recurring run-rate. Forecasts count scheduled charges instead.</p>
     {detail.summary.owned ? <>
-      <form onSubmit={calculate}><fieldset disabled={busy || !loaded}><legend>Evidence and comparison period</legend>
+      <form className="contract-form" onSubmit={calculate}><fieldset disabled={busy || !loaded}><legend>Evidence and comparison period</legend>
         <div className="contract-fields">
           <label>Recorded spend from<input type="date" required value={input.from} max={input.to} onChange={event => update({ ...input, from: event.target.value })} /></label>
           <label>Recorded spend through<input type="date" required value={input.to} min={input.from} max={today} onChange={event => update({ ...input, to: event.target.value })} /></label>

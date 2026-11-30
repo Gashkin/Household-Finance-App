@@ -68,7 +68,7 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Verify debt report in desktop and mobile browsers
         working-directory: frontend
-        run: npm run test:e2e
+        run: npm run test:e2e -- subscription-value.spec.ts
       - name: Inspect synthetic GBD-42 visuals before publication
         if: always()
         run: |

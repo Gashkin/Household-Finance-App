@@ -38,7 +38,7 @@ test('compare subscription choices without provider action, save and reload date
   } });
   expect(activityResponse.ok()).toBeTruthy();
   const queue = await (await page.request.get(BACKEND_URL + '/api/ledger/review/queue?account=' + cash.id + '&from=' + today + '&to=' + today)).json();
-  const item = queue.find((row: { accountId: string }) => row.accountId === cash.id);
+  const item = queue.find((row: { entry: { reference: string } }) => row.entry.reference === 'value-' + name);
   expect(item).toBeTruthy();
   expect((await page.request.put(BACKEND_URL + '/api/ledger/review/activity/' + item.entry.id, { headers, data: {
     revision: item.revision, categoryId: category.id, state: 'CONFIRMED', reason: 'Synthetic confirmed receipt', offerRule: false,
