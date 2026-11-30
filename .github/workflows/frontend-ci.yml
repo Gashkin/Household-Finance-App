@@ -3,7 +3,7 @@ name: Required CI
 on:
   pull_request:
   push:
-    branches: [main, story/42-delivery]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -62,22 +62,13 @@ jobs:
         run: mkdir -p backend/target/classes/static && cp -r frontend/dist/. backend/target/classes/static/
       - name: Test and package backend
         working-directory: backend
-        run: mvn --settings ../.mvn/settings.xml --batch-mode --no-transfer-progress -DskipTests package
+        run: mvn --settings ../.mvn/settings.xml --batch-mode --no-transfer-progress verify
       - name: Install browser for the report journey
         working-directory: frontend
         run: npx playwright install --with-deps chromium
       - name: Verify debt report in desktop and mobile browsers
         working-directory: frontend
-        run: npm run test:e2e -- subscription-value.spec.ts
-      - name: Inspect synthetic GBD-42 visuals before publication
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import base64
-          from pathlib import Path
-          for path in Path('frontend/test-results').rglob('subscription-value.png'):
-              print('GBD42_VISUAL:' + str(path) + ':' + base64.b64encode(path.read_bytes()).decode())
-          PY
+        run: npm run test:e2e
       - name: Retain synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
