@@ -69,6 +69,15 @@ jobs:
       - name: Verify debt report in desktop and mobile browsers
         working-directory: frontend
         run: npm run test:e2e
+      - name: Inspect synthetic GBD-42 visuals before publication
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64
+          from pathlib import Path
+          for path in Path('frontend/test-results').rglob('subscription-value.png'):
+              print('GBD42_VISUAL:' + str(path) + ':' + base64.b64encode(path.read_bytes()).decode())
+          PY
       - name: Retain synthetic browser evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

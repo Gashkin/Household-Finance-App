@@ -19,16 +19,21 @@ test('compare subscription choices without provider action, save and reload date
       noticeTerms: null, references: null },
   } });
   expect(response.status()).toBe(201); const detail = await response.json();
-  const cashResponse = await page.request.post(BACKEND_URL + '/api/ledger/accounts', { headers, data: {
-    name: 'Synthetic value cash ' + name, kind: 'CASH', openingDate: today, openingEuro: '100.00', source: 'Synthetic statement',
-  } });
-  expect(cashResponse.ok()).toBeTruthy(); const cash = await cashResponse.json();
+  const accountName = 'Synthetic subscription value evidence';
+  const ledger = await (await page.request.get(BACKEND_URL + '/api/ledger?asOf=' + today)).json();
+  let cash = ledger.accounts.find((account: { name: string }) => account.name === accountName);
+  if (!cash) {
+    const cashResponse = await page.request.post(BACKEND_URL + '/api/ledger/accounts', { headers, data: {
+      name: accountName, kind: 'CASH', openingDate: today, openingEuro: '100.00', source: 'Synthetic statement',
+    } });
+    expect(cashResponse.ok(), await cashResponse.text()).toBeTruthy(); cash = await cashResponse.json();
+  }
   const categoryResponse = await page.request.post(BACKEND_URL + '/api/ledger/review/categories', { headers, data: {
     revision: null, name: 'Synthetic value category ' + name, parentId: null, retired: false, budgetEuro: '0.00', mergeInto: null, reason: 'Synthetic source',
   } });
   expect(categoryResponse.ok()).toBeTruthy(); const category = await categoryResponse.json();
   const activityResponse = await page.request.post(BACKEND_URL + '/api/ledger/accounts/' + cash.id + '/activity', { headers, data: {
-    revision: cash.revision, row: { reference: 'value-' + name, date: today, description: 'Synthetic value charge', amountEuro: '-12.00', status: 'BOOKED', kind: 'ACTIVITY' },
+    revision: cash.revision, row: { reference: 'value-' + name, date: today, description: 'Synthetic value charge ' + name, amountEuro: '-12.00', status: 'BOOKED', kind: 'ACTIVITY' },
     source: 'Synthetic receipt', acknowledgedOverlap: true,
   } });
   expect(activityResponse.ok()).toBeTruthy();
@@ -57,6 +62,7 @@ test('compare subscription choices without provider action, save and reload date
   const unchanged = await (await page.request.get(BACKEND_URL + '/api/contracts/' + detail.summary.id)).json();
   expect(unchanged).toEqual(detail);
   await panel.getByLabel('Evidence account').selectOption(cash.id);
+  await panel.getByLabel('Filter charge description').fill(name);
   await panel.getByRole('button', { name: 'Select displayed evidence' }).click();
   await panel.getByRole('button', { name: 'Recalculate cost and value' }).click();
   await expect(panel.getByText('3.00 EUR', { exact: true })).toBeVisible();
