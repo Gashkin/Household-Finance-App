@@ -211,6 +211,11 @@ public class SubscriptionAnalysis {
     if(promo!=null && standardFrom==null && t.promotion().certainty()==Certainty.VERIFIED)
       standardFrom=t.promotion().date().plusDays(1);
     if(promo!=null && promo.effectiveFrom()!=null && standardFrom!=null && !promo.effectiveFrom().isBefore(standardFrom))return null;
+    if(promo!=null && t.promotion().certainty()!=Certainty.UNKNOWN && standardFrom!=null) {
+      var promoEnd=t.promotion().date();
+      if(day.isAfter(promoEnd) && day.isBefore(standardFrom))return null;
+      if(!day.isBefore(standardFrom) && !day.isAfter(promoEnd))return null;
+    }
     if(standard!=null && standardFrom!=null && !day.isBefore(standardFrom))return standard;
     if(promo!=null) {
       if(promo.effectiveFrom()==null || day.isBefore(promo.effectiveFrom()) || standardFrom==null)return null;

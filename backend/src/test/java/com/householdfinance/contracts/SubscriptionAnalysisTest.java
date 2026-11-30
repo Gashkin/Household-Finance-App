@@ -38,6 +38,14 @@ class SubscriptionAnalysisTest {
     assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,promo,new Price("12.34","EUR",null),UNKNOWN),DAY));
     assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,null,new Price("12.34","EUR",DAY.plusDays(1)),UNKNOWN),DAY));
     assertNull(SubscriptionAnalysis.priceOn(terms(Frequency.MONTHLY,new Price("0.00","EUR",DAY),new Price("12.34","EUR",DAY),UNKNOWN),DAY));
+    var gap=terms(Frequency.MONTHLY,promo,price,new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(3),"Synthetic expiry",null));
+    assertEquals("0.00",SubscriptionAnalysis.priceOn(gap,DAY.plusDays(2)).amount());
+    assertNull(SubscriptionAnalysis.priceOn(gap,DAY.plusDays(5)));
+    assertEquals("12.34",SubscriptionAnalysis.priceOn(gap,DAY.plusDays(10)).amount());
+    var overlap=terms(Frequency.MONTHLY,promo,new Price("12.34","EUR",DAY.plusDays(3)),
+        new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(10),"Synthetic conflicting expiry",null));
+    assertNull(SubscriptionAnalysis.priceOn(overlap,DAY.plusDays(5)));
+    assertEquals("12.34",SubscriptionAnalysis.priceOn(overlap,DAY.plusDays(11)).amount());
   }
   @Test void unconfirmedScenarioWorksButUnknownFeeAndMixedCurrencyDoNotBecomeZero() {
     var record=new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(terms(Frequency.MONTHLY,null,new Price("10.00","EUR",DAY.minusYears(1)),UNKNOWN))));

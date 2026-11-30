@@ -15,6 +15,8 @@ have no recurring run-rate. Prices need effective dates; trials and promotion bo
 must have known coverage. Missing prices/anchors and mixed currencies stay unavailable.
 Known fixed-term expiry without replacement coverage also makes a later forecast unavailable.
 Price revision recording dates are not price-effective dates. No FX conversion occurs.
+Promotional expiry is treated as the last discounted day. An explicitly recorded gap or
+overlap with the standard-price start date is unavailable during the conflicting interval.
 
 Keep, downgrade and cancel forecasts use owner assumptions. Enter an effective date,
 alternative price/frequency and an assumed one-time exit/change fee. Blank means unknown;
