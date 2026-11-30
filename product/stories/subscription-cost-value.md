@@ -34,6 +34,7 @@ IDs, actuals, usage counts and usage notes are never included in that shared evi
 Selected activity and usage inputs are owner-private, including on shared contracts and
 JSON exports. Shared readers see term-based annual estimates and price history only.
 An analysis export recalculates saved inputs; it does not export unsaved form changes.
+It includes selected charge evidence only, excluding unrelated eligible activity.
 Every decision binds to current contract revision, actor, date, selected ledger contents
 and input fingerprint. Changes require recalculation. Saves use the contract CAS, so a
 simultaneous or repeated write cannot silently overwrite a newer revision.

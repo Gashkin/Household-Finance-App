@@ -68,7 +68,7 @@ class ContractsController {
 
   @GetMapping("/{id}/analysis/export")
   ResponseEntity<?> exportAnalysis(@PathVariable String id) {
-    return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=subscription-analysis.json").body(analysis.load(id));
+    return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=subscription-analysis.json").body(analysis.export(id));
   }
 
   @PostMapping("/{id}/analysis/preview")

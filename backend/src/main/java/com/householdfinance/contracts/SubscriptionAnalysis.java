@@ -52,6 +52,15 @@ public class SubscriptionAnalysis {
   }
 
   @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+  public View export(String id) {
+    var v=load(id);
+    var selected=v.input()==null ? List.<Row>of() : v.eligible().stream()
+        .filter(row -> v.input().transactionIds().contains(row.id())).toList();
+    return new View(v.revision(),v.input(),selected,v.selectedCount(),v.charges(),v.refunds(),v.actual(),
+        v.perUse(),v.annualRunRate(),v.scenarios(),v.history(),v.warnings(),v.fingerprint());
+  }
+
+  @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
   public View preview(String id, Request request) {
     var saved=owned(id, request.revision(), false);
     require(request.input()!=null && request.input().horizonStart()!=null && !request.input().horizonStart().isBefore(clock.today()),"Comparison horizon must start today or later");
