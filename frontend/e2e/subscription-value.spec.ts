@@ -19,6 +19,25 @@ test('compare subscription choices without provider action, save and reload date
       noticeTerms: null, references: null },
   } });
   expect(response.status()).toBe(201); const detail = await response.json();
+  const cashResponse = await page.request.post(BACKEND_URL + '/api/ledger/accounts', { headers, data: {
+    name: 'Synthetic value cash ' + name, kind: 'CASH', openingDate: today, openingEuro: '100.00', source: 'Synthetic statement',
+  } });
+  expect(cashResponse.ok()).toBeTruthy(); const cash = await cashResponse.json();
+  const categoryResponse = await page.request.post(BACKEND_URL + '/api/ledger/review/categories', { headers, data: {
+    revision: null, name: 'Synthetic value category ' + name, parentId: null, retired: false, budgetEuro: '0.00', mergeInto: null, reason: 'Synthetic source',
+  } });
+  expect(categoryResponse.ok()).toBeTruthy(); const category = await categoryResponse.json();
+  const activityResponse = await page.request.post(BACKEND_URL + '/api/ledger/accounts/' + cash.id + '/activity', { headers, data: {
+    revision: cash.revision, row: { reference: 'value-' + name, date: today, description: 'Synthetic value charge', amountEuro: '-12.00', status: 'BOOKED', kind: 'ACTIVITY' },
+    source: 'Synthetic receipt', acknowledgedOverlap: true,
+  } });
+  expect(activityResponse.ok()).toBeTruthy();
+  const queue = await (await page.request.get(BACKEND_URL + '/api/ledger/review/queue?account=' + cash.id + '&from=' + today + '&to=' + today)).json();
+  const item = queue.find((row: { accountId: string }) => row.accountId === cash.id);
+  expect(item).toBeTruthy();
+  expect((await page.request.put(BACKEND_URL + '/api/ledger/review/activity/' + item.entry.id, { headers, data: {
+    revision: item.revision, categoryId: category.id, state: 'CONFIRMED', reason: 'Synthetic confirmed receipt', offerRule: false,
+  } })).ok()).toBeTruthy();
   const path = '/workspaces/planning/contracts?contract=' + detail.summary.id;
   await page.goto(path);
   const panel = page.getByRole('region', { name: 'Subscription cost and value' });
@@ -34,6 +53,10 @@ test('compare subscription choices without provider action, save and reload date
   await expect(panel.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'DOWNGRADE', exact: true }) })).toContainText('EUR');
   const unchanged = await (await page.request.get(BACKEND_URL + '/api/contracts/' + detail.summary.id)).json();
   expect(unchanged).toEqual(detail);
+  await panel.getByLabel('Evidence account').selectOption(cash.id);
+  await panel.getByRole('button', { name: 'Select displayed evidence' }).click();
+  await panel.getByRole('button', { name: 'Recalculate cost and value' }).click();
+  await expect(panel.getByText('3.00 EUR', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Save analysis inputs' }).click();
   await expect(panel.getByLabel('Usage count source or note')).toHaveValue('Synthetic dated usage diary');
   await page.reload();

@@ -195,6 +195,8 @@ public class SubscriptionAnalysis {
     if(day.isBefore(t.start()))return null;
     var promo=t.promotionalPrice(); var standard=t.standardPrice();
     LocalDate standardFrom=standard==null ? null : standard.effectiveFrom();
+    if(t.priceChange().certainty()!=Certainty.UNKNOWN && !day.isBefore(t.priceChange().date())
+        && (standardFrom==null || standardFrom.isBefore(t.priceChange().date()))) return null;
     if(promo!=null && standardFrom==null && t.promotion().certainty()==Certainty.VERIFIED)
       standardFrom=t.promotion().date().plusDays(1);
     if(standard!=null && standardFrom!=null && !day.isBefore(standardFrom))return standard;

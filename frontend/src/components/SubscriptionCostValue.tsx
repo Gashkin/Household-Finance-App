@@ -26,11 +26,13 @@ export function SubscriptionCostValue({ detail, today, canEdit, changed }: {
   const [choice, setChoice] = useState('KEEP'); const [decision, setDecision] = useState<Decision>('UNDECIDED');
   const [evidence, setEvidence] = useState(''); const [error, setError] = useState('');
   const [busy, setBusy] = useState(false); const generation = useRef(0);
+  const [loaded, setLoaded] = useState(false);
   const root = '/' + detail.summary.id + '/analysis';
   useEffect(() => {
     let live = true;
     void contracts<View>(root).then(data => { if (live) {
       setView(data); setRows(data.eligible); setRevision(data.revision); if (data.input) setInput(data.input);
+      setLoaded(true);
     } }).catch(err => { if (live) setError(err.message); });
     return () => { live = false; generation.current++; };
   }, [root]);
@@ -71,12 +73,12 @@ export function SubscriptionCostValue({ detail, today, canEdit, changed }: {
     {view && <p>Current annualised recurring estimate: <strong>{money(view.annualRunRate)}</strong>.</p>}
     <p>Annualisation: weekly × 52, monthly × 12, quarterly × 4, yearly × 1. One-off prices have no recurring run-rate. Forecasts count scheduled charges instead.</p>
     {detail.summary.owned ? <>
-      <form onSubmit={calculate}><fieldset disabled={busy}><legend>Evidence and comparison period</legend>
+      <form onSubmit={calculate}><fieldset disabled={busy || !loaded}><legend>Evidence and comparison period</legend>
         <div className="contract-fields">
           <label>Recorded spend from<input type="date" required value={input.from} max={input.to} onChange={event => update({ ...input, from: event.target.value })} /></label>
           <label>Recorded spend through<input type="date" required value={input.to} min={input.from} max={today} onChange={event => update({ ...input, to: event.target.value })} /></label>
         </div>
-        <p>Select charge and refund evidence explicitly. These are booked, confirmed activity rows from your accounts. This selection does not assert complete coverage.</p>
+        <p>Select charge and refund evidence explicitly. Positive activity is treated as a refund credit only when you select it for this subscription. These are booked, confirmed rows from your accounts. This selection does not assert complete coverage.</p>
         <div className="contract-fields">
           <label>Evidence account<select value={account} onChange={event => setAccount(event.target.value)}><option value="">All owned accounts</option>{accountOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
           <label>Filter charge description<input value={search} onChange={event => setSearch(event.target.value)} /></label>

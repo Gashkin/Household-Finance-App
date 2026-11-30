@@ -56,5 +56,22 @@ class SubscriptionAnalysisTest {
     assertThrows(IllegalArgumentException.class,()->SubscriptionAnalysis.validate(new SubscriptionAnalysis.Input(DAY,DAY.minusDays(1),List.of(),null,null,DAY,DAY,null,null,null,null,null)));
     assertThrows(IllegalArgumentException.class,()->SubscriptionAnalysis.validate(input(new Price("1.001","EUR",null))));
     assertThrows(IllegalArgumentException.class,()->SubscriptionAnalysis.occurrences(null,Frequency.MONTHLY,DAY,DAY));
+    var id=java.util.UUID.randomUUID().toString();
+    assertThrows(IllegalArgumentException.class,()->SubscriptionAnalysis.validate(new SubscriptionAnalysis.Input(DAY,DAY,List.of(id,id),1,null,DAY,DAY,null,null,null,null,null)));
+    assertThrows(IllegalArgumentException.class,()->SubscriptionAnalysis.validate(new SubscriptionAnalysis.Input(DAY,DAY,List.of(),-1,null,DAY,DAY,null,null,null,null,null)));
+  }
+
+  @Test void upcomingUnknownPriceChangeAndMissedNoticeDoNotProduceFalseSavings() {
+    var current=terms(Frequency.MONTHLY,null,new Price("10.00","EUR",DAY.minusYears(1)),UNKNOWN);
+    var change=new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(1),"Synthetic announcement",null);
+    var changed=new Terms(current.provider(),current.plan(),current.type(),current.start(),true,UNKNOWN,UNKNOWN,UNKNOWN,
+        change,current.nextCharge(),DAY,null,null,current.frequency(),null,current.standardPrice(),null,null,null);
+    assertNull(SubscriptionAnalysis.priceOn(changed,DAY.plusDays(2)));
+    var late=new Terms(current.provider(),current.plan(),current.type(),current.start(),true,UNKNOWN,
+        new DatedEvidence(Certainty.VERIFIED,DAY.minusDays(1),"Synthetic notice",null),UNKNOWN,UNKNOWN,current.nextCharge(),
+        DAY,null,null,current.frequency(),null,current.standardPrice(),null,null,null);
+    var estimates=SubscriptionAnalysis.scenarios(new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(late))),input(new Price("0.00","EUR",null)),DAY);
+    assertNotNull(estimates.getFirst().cost());assertNull(estimates.get(2).cost());
+    assertTrue(estimates.get(2).reason().contains("deadline"));
   }
 }

@@ -326,7 +326,7 @@ class ContractsJourneyTest {
     var before=call("GET",root,owner,null,200);
     var ledgerBefore=jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES");
     call("POST",path+"/preview",null,new SubscriptionAnalysis.Request(1L,input),401);
-    call("POST",path+"/preview",reader,new SubscriptionAnalysis.Request(1L,input),404);
+    call("POST",path+"/preview",reader,new SubscriptionAnalysis.Request(1L,input),403);
     var preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(1L,input),200);
     assertEquals("10.00",preview.at("/actual/amount").asText());
     assertEquals("2.50",preview.at("/perUse/amount").asText());
@@ -358,6 +358,26 @@ class ContractsJourneyTest {
     assertEquals(5,call("GET",root,owner,null,200).path("revision").asInt());
     call("POST",root+"/sharing",owner,new ContractsService.Sharing(5L,false),200);
     call("GET",path+"/export",reader,null,404);
+  }
+
+  @Test
+  void concurrentAnalysisSavesAllowOneWinnerAndNoLifecycleSideEffects() throws Exception {
+    var created=call("POST",API,owner,createInput("Synthetic concurrent value",terms("Synthetic service",JULY,UNKNOWN,UNKNOWN,JULY,true,null)),201);
+    String root=API+"/"+id(created);
+    var input=new SubscriptionAnalysis.Input(JULY.minusDays(1),JULY,List.of(),0,"Synthetic",JULY,JULY.plusDays(10),null,null,null,null,null);
+    var ready=new java.util.concurrent.CountDownLatch(2); var go=new java.util.concurrent.CountDownLatch(1);
+    java.util.function.Supplier<Integer> write=()->{
+      ready.countDown(); try {go.await();return mvc.perform(MockMvcRequestBuilders.put(root+"/analysis").cookie(owner)
+          .header("X-Workspace-Request","1").contentType("application/json")
+          .content(json.writeValueAsBytes(new SubscriptionAnalysis.Request(1L,input)))).andReturn().getResponse().getStatus();
+      }catch(Exception e){throw new RuntimeException(e);}
+    };
+    var first=java.util.concurrent.CompletableFuture.supplyAsync(write);var second=java.util.concurrent.CompletableFuture.supplyAsync(write);
+    assertTrue(ready.await(10,java.util.concurrent.TimeUnit.SECONDS));go.countDown();
+    assertEquals(Set.of(200,409),Set.of(first.get(30,java.util.concurrent.TimeUnit.SECONDS),second.get(30,java.util.concurrent.TimeUnit.SECONDS)));
+    var result=call("GET",root,owner,null,200);assertEquals(2,result.path("revision").asInt());
+    assertEquals(0,result.at("/terms/0/term/decisions").size());assertEquals(0,result.at("/terms/0/term/attempts").size());
+    assertTrue(result.at("/terms/0/term/confirmation").isNull());
   }
 
   private JsonNode notification(Cookie cookie) throws Exception {

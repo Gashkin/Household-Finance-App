@@ -43,7 +43,9 @@ class ContractRecoveryTest {
       analysis.save(id,new SubscriptionAnalysis.Request(1L,input));
       service.decide(id,detail.latestTermId(),new ContractsService.DecisionInput(2L,Decision.CANCEL,today,"Synthetic review"));
       service.confirm(id,detail.latestTermId(),new ContractsService.ConfirmInput(3L,Outcome.CANCELLED,today,today,"Synthetic confirmation",null));
-      service.reactivate(id,new ContractsService.Reactivate(4L,terms));
+      var reactivated=new Terms("Synthetic streaming","Plan",TermType.ROLLING,today,true,
+          null,null,null,null,null,today,null,null,Frequency.MONTHLY,null,new Price("12.00","EUR",today),null,null,null);
+      service.reactivate(id,new ContractsService.Reactivate(4L,reactivated));
       assertEquals(input,analysis.load(id).input()); assertNull(analysis.load(id).actual());
       encrypted=app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
     }
