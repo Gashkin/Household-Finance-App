@@ -31,7 +31,7 @@ function Totals({ actuals }: { actuals: Observed }) {
       <div><dt>Reviewed income</dt><dd>{money(actuals.incomeMinor)}</dd></div>
       <div><dt>Unresolved activity</dt><dd>{actuals.range ? actuals.unresolved : 'Unavailable'}</dd></div>
     </dl>
-    <p>{actuals.range ? `Actuals ${dateRange(actuals.range)} · ${actuals.accountCount} accounts · ${actuals.rows} activity rows`
+    <p>{actuals.range ? `Actuals ${dateRange(actuals.range)} · ${actuals.accountCount} ${actuals.accountCount === 1 ? 'account' : 'accounts'} · ${actuals.rows} ${actuals.rows === 1 ? 'activity row' : 'activity rows'}`
       : 'Actuals unavailable for these dates.'}</p>
   </>;
 }
@@ -109,7 +109,7 @@ function ReportBody({ report: r, actions }: { report: Report; actions: ReactNode
             : ['Date', 'Account', 'Amount', 'State']}>
           {visibleRows.map((a, index) => <tr key={a.id ?? first + index}><td>{a.date}</td><td>{a.account}</td>
             {r.scope === 'OWNED' && <td>{a.description}<small>{a.source}</small></td>}
-            <td>{money(a.amountMinor)}</td><td>{a.state}</td>
+            <td>{money(a.amountMinor)}</td><td>{a.state}{a.issue && <small>{a.issue}</small>}</td>
             {r.scope === 'OWNED' && <><td>{a.categoryLabel ?? '—'}</td>
               <td>{a.spendMinor == null ? '—' : money(a.spendMinor)}</td></>}</tr>)}
         </Table>

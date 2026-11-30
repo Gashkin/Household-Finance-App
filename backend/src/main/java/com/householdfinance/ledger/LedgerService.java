@@ -662,7 +662,11 @@ public class LedgerService {
     return Set.of("TRANSFER", "CARD_SETTLEMENT").contains(Objects.toString(e.linkType, ""));
   }
 
-  private static boolean isReversalRelationship(LedgerEntry e) {
+  static boolean needsTransferCounterpart(LedgerEntry entry) {
+    return entry.kind.equals("TRANSFER") && entry.linkedEntryId == null;
+  }
+
+  static boolean isReversalRelationship(LedgerEntry e) {
     return Set.of("REFUND", "REVERSAL").contains(Objects.toString(e.linkType, ""));
   }
 

@@ -19,6 +19,21 @@ async function create(request: APIRequestContext, path: string, data: unknown) {
 test('open a saved pay period, trace spending, download and recover after evidence changes', async ({ page }, info) => {
   const day = info.project.name === 'desktop' ? '2021-08-20' : '2022-08-20';
   const suffix = info.project.name + '-' + Date.now();
+  // Keep the reporting records in a named editor's scope so this test does not
+  // consume the default owner's account capacity in the shared browser suite.
+  const username = 'report-' + suffix;
+  const password = 'synthetic-reports-browser-editor';
+  const invitation = await create(page.request, '/api/access/invitations', { username });
+  await create(page.request, '/api/access/accept', { code: invitation.code, password, accepted: true });
+  const users = await (await page.request.get('/api/access/users')).json();
+  const editor = users.find((user: { username: string }) => user.username === username);
+  const grant = await page.request.put('/api/access/users/' + editor.id, {
+    headers, data: { revision: editor.revision, roles: ['EDITOR'], state: 'ACTIVE' },
+  });
+  expect(grant.ok(), await grant.text()).toBeTruthy();
+  const unlock = await page.request.post('/api/workspace/unlock', { headers, data: { username, password } });
+  expect(unlock.status()).toBe(204);
+
   const group = await create(page.request, '/api/ledger/review/categories', {
     name: 'Report household ' + suffix, retired: false, budgetEuro: '0.00', reason: 'Synthetic report group',
   });

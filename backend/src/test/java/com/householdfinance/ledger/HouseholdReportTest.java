@@ -137,6 +137,50 @@ class HouseholdReportTest {
   }
 
   @Test
+  void confirmedTransferWithMissingCounterpartSuppressesPeriodChange() {
+    var category = category("Transfers", null);
+    var account = account("Synthetic current", "CASH", today.minusDays(10));
+    ledger.manual(account, new LedgerService.Manual(revision(account), new LedgerService.Row(id(),
+        today.minusDays(3), "Unlinked transfer", "-4.50", "BOOKED", "TRANSFER"), "Synthetic source", true));
+    var transfer = ledger.activity(account).getFirst();
+    review.classify(transfer.id, new ActivityReviewService.Classification(revision(account), category,
+        "CONFIRMED", "Synthetic reviewed movement", false));
+    reconcile(account, "95.50");
+    var report = preview(today.minusDays(2), today, true);
+    assertEquals(1, report.comparison().previous().unresolved());
+    assertNull(report.comparison().spendingChangeMinor());
+    var source = preview(today.minusDays(3), today, false).activity().getFirst();
+    assertEquals("Missing transfer counterpart", source.issue());
+    assertEquals(0L, source.spendMinor());
+  }
+
+  @Test
+  void narrowExportWorksDespiteLargeHistoryAndWideEarlierRangeIsExplicit() throws Exception {
+    var generated = account("Synthetic long history", "CASH", today.minusMonths(12));
+    // Short opaque legacy IDs keep this history inside the supported encrypted backup bound.
+    var account = "history";
+    jdbc.update("UPDATE LEDGER_ACCOUNTS SET ID=? WHERE ID=?", account, generated);
+    var old = today.minusMonths(2);
+    var category = category("Groceries", null);
+    entry(account, "Recent groceries", today, "-1.23", "BOOKED", category);
+    jdbc.update("""
+        INSERT INTO LEDGER_ENTRIES (ID, ACCOUNT_ID, REFERENCE, ACTIVITY_DATE, DESCRIPTION, AMOUNT_MINOR,
+            STATUS, KIND, SOURCE, REVIEW_STATE)
+        SELECT CONCAT('o', X), ?, CONCAT('r', X), ?, 'Old', 1,
+            'BOOKED', 'ACTIVITY', 'S', 'CONFIRMED' FROM SYSTEM_RANGE(1, 20001)
+        """, account, old);
+    var owner = login("owner", PASSWORD);
+    var report = body(reportRequest(get("/api/reports"), owner, "OWNED"), 200);
+    assertEquals(1, report.at("/report/activity").size());
+    assertTrue(export(owner, "OWNED", "ACTIVITY", report.path("fingerprint").asText(), 200)
+        .contains("Recent groceries"));
+    var oldRequest = get("/api/reports").cookie(owner).param("kind", "CUSTOM").param("compare", "true")
+        .param("from", old.plusDays(1).toString()).param("to", old.plusDays(1).toString());
+    assertTrue(body(oldRequest, 200).at("/report/comparison/note").asText().contains("exceeds the activity limit"));
+    body(get("/api/reports").cookie(owner).param("kind", "CUSTOM").param("from", old.toString()).param("to", old.toString()), 400);
+  }
+
+  @Test
   void matchedCommitmentUsesDueAndPaidDatesWithoutAddingAnExpense() {
     var account = account("Synthetic cash", "CASH", today.minusDays(7));
     var category = category("Bills", null);
@@ -190,7 +234,7 @@ class HouseholdReportTest {
     var fingerprint = preview.path("fingerprint").asText();
     var csv = export(owner, "OWNED", "ACTIVITY", fingerprint, 200);
     assertTrue(csv.contains("\"'=1+2\""));
-    assertTrue(csv.contains(",123,0\r\n"));
+    assertTrue(csv.contains(",123,0,\"\"\r\n"));
     assertTrue(export(owner, "OWNED", "REPORT", fingerprint, 200).contains("Net spending EUR 1.23"));
     assertTrue(export(owner, "OWNED", "ACCOUNTS", fingerprint, 200).contains("9877"));
     assertTrue(export(owner, "OWNED", "RECURRING", fingerprint, 200).contains("due_date"));

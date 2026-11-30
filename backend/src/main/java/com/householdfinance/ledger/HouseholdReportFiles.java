@@ -29,9 +29,9 @@ final class HouseholdReportFiles {
       }
       case ACTIVITY -> {
         row(out, "activity_id", "account", "date", "description", "amount_minor", "state",
-            "source", "category", "spending_minor", "income_minor");
+            "source", "category", "spending_minor", "income_minor", "review_issue");
         r.activity().forEach(a -> row(out, a.id(), a.account(), a.date(), a.description(), a.amountMinor(),
-            a.state(), a.source(), a.categoryLabel(), a.spendMinor(), a.incomeMinor()));
+            a.state(), a.source(), a.categoryLabel(), a.spendMinor(), a.incomeMinor(), a.issue()));
       }
       case BUDGETS -> {
         row(out, "category", "revision", "original_minor", "revised_minor", "rollover_minor",
@@ -131,7 +131,7 @@ final class HouseholdReportFiles {
     out.append("\nSource activity\n");
     if (r.activity().isEmpty()) line(out, "No source rows in these dates.");
     r.activity().forEach(a -> line(out, a.date(), a.account(), a.description(), money(a.amountMinor()),
-        a.state(), a.categoryLabel(), a.source(), a.id()));
+        a.state(), a.categoryLabel(), a.source(), a.id(), a.issue()));
     out.append("\nCoverage and calculation definitions\n");
     r.warnings().forEach(w -> line(out, w));
     r.definitions().forEach(d -> line(out, d));

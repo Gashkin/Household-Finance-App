@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class HouseholdReportService {
   static final String VERSION = "1.0";
   static final int MAX_DAYS = 35;
-  private static final int MAX_SOURCE_ROWS = 20_000, MAX_OUTPUT_ROWS = 2_500, MAX_ACCOUNTS = 100;
+  private static final int MAX_OUTPUT_ROWS = 2_500;
   private static final ZoneId DUBLIN = ZoneId.of("Europe/Dublin");
   private static final List<String> DEFINITIONS = List.of(
       "Activity uses the booked ledger date. Pending and provisional rows are shown separately.",
@@ -43,14 +44,13 @@ public class HouseholdReportService {
                 String budgetId, boolean compare) {}
   record Range(LocalDate from, LocalDate to) {
     long days() { return ChronoUnit.DAYS.between(from, to) + 1; }
-    boolean includes(LocalDate date) { return !date.isBefore(from) && !date.isAfter(to); }
   }
   record SavedPeriod(String id, LocalDate from, LocalDate to) {}
   record Options(LocalDate today, Scope suggestedScope, List<SavedPeriod> savedPeriods) {}
   record Account(String id, String name, String kind, LocalDate opened, long balanceMinor,
                  long pendingDebitMinor, LocalDate reconciledThrough, String provenance) {}
   record Activity(String id, String account, LocalDate date, String description, long amountMinor,
-                  String state, String source, String categoryKey, String categoryLabel,
+                  String state, String source, String categoryKey, String categoryLabel, String issue,
                   Long spendMinor, Long incomeMinor) {}
   record Group(String key, String name, long spendMinor) {}
   record Category(String key, String groupKey, String group, String category, String subcategory, long spendMinor) {}
@@ -121,19 +121,18 @@ public class HouseholdReportService {
     var sourceAccounts = accounts.findAll().stream()
         .filter(a -> owned ? AccessContext.owns(a.ownerId) : a.shared)
         .sorted(Comparator.comparing(a -> a.id)).toList();
-    var sources = load(sourceAccounts);
     var categories = owned ? review.categories().stream()
         .collect(Collectors.toMap(ActivityReviewService.Category::id, c -> c)) :
         Map.<String, ActivityReviewService.Category>of();
-    var current = observe(bounded, sources, categories, owned, true);
-    var comparison = filter.compare() ? compare(bounded, current, sources, categories, owned) : null;
+    var current = observe(bounded, sourceAccounts, categories, owned, true);
+    var comparison = filter.compare() ? compare(bounded, current, sourceAccounts, categories, owned) : null;
     var balances = bounded == null ? List.<Account>of() : balances(filter.scope(), bounded.to());
     var warnings = new ArrayList<String>();
     if (bounded == null) warnings.add("The selected period has not started. Actuals and balances are unavailable.");
     else if (!bounded.to().equals(selected.to())) warnings.add("Actuals stop today; allocations and commitments retain the full selected dates.");
     if (current.summary().accountCount() == 0) warnings.add("No accounts cover these dates in this scope. Change scope or choose another period.");
     else if (!current.summary().reconciledCoverage()) warnings.add("Some accounts lack matching-revision reconciliation through these dates. Figures may be incomplete.");
-    if (current.summary().unresolved() > 0) warnings.add("Pending, provisional or unallocated activity limits confidence. Inspect the source rows.");
+    if (current.summary().unresolved() > 0) warnings.add("Pending activity, provisional reviews, missing categories or unresolved transfers limit confidence. Inspect the source rows.");
     if (!owned) warnings.add("Shared scope includes expressly shared account activity, with private transaction detail and categorisation omitted.");
     warnings.add("Payroll breakdown and net worth are unavailable. Booked balances do not measure net worth.");
     var report = new Report(VERSION, "EUR", today, filter.scope(), filter.kind(), selected,
@@ -160,50 +159,43 @@ public class HouseholdReportService {
     return range;
   }
 
-  private record Sources(List<LedgerAccount> accounts, List<LedgerEntry> entries) {}
-  private Sources load(List<LedgerAccount> visible) {
-    if (visible.size() > MAX_ACCOUNTS)
-      throw new IllegalArgumentException("Too many accounts for this report scope.");
-    long count = 0;
-    var rows = new ArrayList<LedgerEntry>();
-    for (var account : visible) {
-      count += entries.countByAccountId(account.id);
-      if (count > MAX_SOURCE_ROWS)
-        throw new IllegalArgumentException("Too much saved source activity for this report scope.");
-      rows.addAll(entries.findByAccountIdOrderByDateAscReferenceAsc(account.id));
-    }
-    rows.sort(Comparator.comparing((LedgerEntry e) -> e.date).thenComparing(e -> e.id));
-    return new Sources(visible, List.copyOf(rows));
+  private static final class TooMuchActivity extends IllegalArgumentException {
+    TooMuchActivity() { super("Too much activity; choose a shorter period."); }
   }
 
   private record Window(Observed summary, Set<String> accountIds, List<Activity> rows,
                         List<Category> categories) {}
 
-  private Window observe(Range dates, Sources sources,
+  private Window observe(Range dates, List<LedgerAccount> accounts,
       Map<String, ActivityReviewService.Category> taxonomy, boolean owned, boolean detail) {
     if (dates == null) return new Window(new Observed(null, 0, 0, false, 0, null, null),
         Set.of(), List.of(), List.of());
-    var effective = sources.accounts().stream().filter(a -> !a.openingDate.isAfter(dates.to()))
+    var effective = accounts.stream().filter(a -> !a.openingDate.isAfter(dates.to()))
         .collect(Collectors.toMap(a -> a.id, a -> a));
     boolean coverage = !effective.isEmpty() && effective.values().stream().allMatch(a ->
         !a.openingDate.isAfter(dates.from()) && a.reconciledDate != null
             && !a.reconciledDate.isBefore(dates.to()) && Objects.equals(a.reconciledRevision, a.revision));
-    var all = owned ? sources.entries().stream().collect(Collectors.toMap(e -> e.id, e -> e)) :
-        Map.<String, LedgerEntry>of();
+    var activity = effective.isEmpty() ? List.<LedgerEntry>of()
+        : entries.findByAccountIdInAndDateBetweenAndStatusNotOrderByDateAscIdAsc(
+            effective.keySet(), dates.from(), dates.to(), "VOID", PageRequest.of(0, MAX_OUTPUT_ROWS + 1));
+    if (activity.size() > MAX_OUTPUT_ROWS) throw new TooMuchActivity();
+    var originals = owned ? refundSources(activity, effective.keySet()) : Map.<String, LedgerEntry>of();
     var rows = new ArrayList<Activity>();
     var grouped = new LinkedHashMap<String, Category>();
     long spent = 0, earned = 0;
-    int count = 0, unresolved = 0;
+    int unresolved = 0;
     boolean confirmed = false;
-    for (var e : sources.entries()) {
-      if (!dates.includes(e.date) || !effective.containsKey(e.accountId) || e.status.equals("VOID")) continue;
-      if (++count > MAX_OUTPUT_ROWS) throw new IllegalArgumentException("Too much activity; choose a shorter period.");
+    for (var e : activity) {
       boolean reviewed = e.status.equals("BOOKED") && e.reviewState.equals("CONFIRMED");
       confirmed |= reviewed;
       long spend = reviewed ? LedgerService.spendingContribution(e) : 0;
       long income = reviewed ? LedgerService.incomeContribution(e) : 0;
-      var category = owned ? category(e, all, taxonomy) : null;
-      if (!reviewed || (owned && spend != 0 && category == null)) unresolved++;
+      var category = owned ? category(e, originals, taxonomy) : null;
+      boolean counterpartMissing = LedgerService.needsTransferCounterpart(e);
+      boolean categoryMissing = owned && (spend != 0 || income != 0) && category == null;
+      if (!reviewed || counterpartMissing || categoryMissing) unresolved++;
+      String issue = !owned ? null : counterpartMissing ? "Missing transfer counterpart"
+          : categoryMissing ? "Category unavailable" : null;
       spent = sum(spent, spend);
       earned = sum(earned, income);
       var bucket = category == null && owned && spend != 0
@@ -217,13 +209,21 @@ public class HouseholdReportService {
           owned ? e.description : null, e.amountMinor,
           reviewed ? "Confirmed" : e.status.equals("PENDING") ? "Pending" : "Provisional",
           owned ? e.source : null,
-          bucket == null ? null : bucket.key(), bucket == null ? null : categoryLabel(bucket),
+          bucket == null ? null : bucket.key(), bucket == null ? null : categoryLabel(bucket), issue,
           owned && reviewed ? spend : null, owned && reviewed ? income : null));
     }
     boolean evidence = coverage || confirmed;
-    var summary = new Observed(dates, effective.size(), unresolved, coverage, count,
+    var summary = new Observed(dates, effective.size(), unresolved, coverage, activity.size(),
         evidence ? spent : null, evidence ? earned : null);
     return new Window(summary, Set.copyOf(effective.keySet()), List.copyOf(rows), List.copyOf(grouped.values()));
+  }
+
+  private Map<String, LedgerEntry> refundSources(List<LedgerEntry> activity, Set<String> accountIds) {
+    var ids = activity.stream().filter(LedgerService::isReversalRelationship)
+        .map(row -> row.linkedEntryId).filter(Objects::nonNull).distinct().toList();
+    if (ids.isEmpty()) return Map.of();
+    return entries.findByIdInAndAccountIdIn(ids, accountIds).stream()
+        .collect(Collectors.toMap(row -> row.id, row -> row));
   }
 
   private String categoryLabel(Category category) {
@@ -247,12 +247,17 @@ public class HouseholdReportService {
     return List.copyOf(totals.values());
   }
 
-  private Comparison compare(Range dates, Window current, Sources sources,
+  private Comparison compare(Range dates, Window current, List<LedgerAccount> sourceAccounts,
       Map<String, ActivityReviewService.Category> taxonomy, boolean owned) {
     if (dates == null || dates.from().minusDays(dates.days()).getYear() < 2000)
       return new Comparison(null, null, null, "An equal-length earlier window is unavailable.");
     var prior = new Range(dates.from().minusDays(dates.days()), dates.from().minusDays(1));
-    var previous = observe(prior, sources, taxonomy, owned, false);
+    Window previous;
+    try {
+      previous = observe(prior, sourceAccounts, taxonomy, owned, false);
+    } catch (TooMuchActivity limit) {
+      return new Comparison(null, null, null, "Comparison withheld because the earlier period exceeds the activity limit.");
+    }
     var a = current.summary();
     var b = previous.summary();
     if (a.reconciledCoverage() && b.reconciledCoverage() && a.unresolved() == 0 && b.unresolved() == 0
