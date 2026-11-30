@@ -120,17 +120,19 @@ public class BudgetService {
     var result=new ArrayList<Period>();for(var p:targets){var ls=t.lines().stream().map(l->new Line(l.categoryId(),l.categoryName(),l.amountMinor(),l.accumulate(),p.lines().stream().filter(old->old.categoryId().equals(l.categoryId())).map(Line::dueDate).filter(Objects::nonNull).findFirst().orElse(null))).toList();
       var next=updated(p,t.incomeMinor(),ls,t.revision());persist(p.id(),"BUDGET_PERIOD",next.revision(),next,"BUDGET_APPLY",input.reason(),p);result.add(next);}return result;
   }
-  private Report report(Period p){
-    var all=entries.findAll();Set<String> ownedAccounts=new HashSet<>();accounts.findAll().stream().filter(a->AccessContext.owns(a.ownerId)).forEach(a->ownedAccounts.add(a.id));
-    Map<String,LedgerEntry> byId=new HashMap<>();all.stream().filter(e->ownedAccounts.contains(e.accountId)).forEach(e->byId.put(e.id,e));
+  private Report report(Period p){return report(p,p.end().minusDays(1));}
+  private Report report(Period p,LocalDate through){
+    Map<String,LedgerEntry> byId=new HashMap<>();
+    accounts.findAll().stream().filter(a->AccessContext.owns(a.ownerId)).forEach(a ->
+        entries.findByAccountIdOrderByDateAscReferenceAsc(a.id).forEach(e -> byId.put(e.id,e)));
     Map<String,Long> actual=new HashMap<>();int unresolved=0;long income=0;var warnings=new ArrayList<String>();
-    for(var e:byId.values())if(!e.date.isBefore(p.start())&&e.date.isBefore(p.end())&&!e.status.equals("VOID")){
+    for(var e:byId.values())if(through!=null&&!e.date.isBefore(p.start())&&!e.date.isAfter(through)&&e.date.isBefore(p.end())&&!e.status.equals("VOID")){
       if(!e.status.equals("BOOKED")||!e.reviewState.equals("CONFIRMED")){unresolved++;continue;}
       if(LedgerService.isTransferRelationship(e))continue;
       income=sum(income,LedgerService.incomeContribution(e));
-      boolean refund=Set.of("REFUND","REVERSAL").contains(Objects.toString(e.linkType,""));String cat=e.categoryId;
-      if(refund&&LedgerService.spendingContribution(e)!=0){var original=byId.get(e.linkedEntryId);if(original==null||!original.reviewState.equals("CONFIRMED")||original.categoryId==null){unresolved++;continue;}cat=original.categoryId;}
-      long spend=LedgerService.spendingContribution(e);if(cat!=null)actual.merge(cat,spend,this::sum);else if(spend!=0)unresolved++;
+      long spend=LedgerService.spendingContribution(e);
+      String category=spend==0?e.categoryId:LedgerService.reviewedFlowCategory(e,byId);
+      if(category!=null)actual.merge(category,spend,this::sum);else if(spend!=0)unresolved++;
     }
     Map<String,Line> original=new LinkedHashMap<>();p.original().forEach(l->original.put(l.categoryId(),l));Map<String,Line> current=new LinkedHashMap<>();p.lines().forEach(l->current.put(l.categoryId(),l));Set<String> keys=new LinkedHashSet<>(current.keySet());keys.addAll(original.keySet());keys.addAll(actual.keySet());
     Map<String,String> names=new HashMap<>();review.categories().forEach(c->names.put(c.id(),c.name()));var rows=new ArrayList<Row>();
@@ -149,6 +151,11 @@ public class BudgetService {
     return report(copy);
   }
   @Transactional(readOnly=true) public Report report(String id){AccessContext.requireRead();return report(period(id));}
+  /** A report preview can retain the plan window while omitting unobserved days. */
+  @Transactional(readOnly=true) public Report reportThrough(String id,LocalDate through){
+    AccessContext.requireRead();
+    return report(period(id),through);
+  }
   private boolean concerns(LedgerAudit h,String id){try{return h.afterJson!=null&&json.readTree(h.afterJson).path("id").asText().equals(id);}catch(Exception e){throw new IllegalStateException("Invalid budget audit evidence",e);}}
   private List<LedgerAudit> auditHistory(String id){return audits.findAll().stream().filter(h->h.actorId.equals(AccessContext.userId())&&h.action.startsWith("BUDGET_")&&concerns(h,id)).sorted(Comparator.comparing(h->h.recordedAt)).toList();}
   @Transactional(readOnly=true) public List<LedgerAudit> history(String id){period(id);return auditHistory(id);}

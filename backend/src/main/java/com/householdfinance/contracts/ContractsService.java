@@ -126,7 +126,7 @@ class ContractsService {
       require(old.latest().id().equals(termId), "Contract term changed. Reload before saving.");
     }
     return save(saved, new Record(required(input.name(), 120, "Contract name"), old.kind(),
-        assessment(old.kind(), input.assessment()), terms));
+        assessment(old.kind(), input.assessment()), terms, old.analysis()));
   }
 
   @Transactional
@@ -144,10 +144,19 @@ class ContractsService {
 
   @Transactional
   public Detail decide(String id, String termId, DecisionInput input) {
+    return decideCompared(id, termId, input, null);
+  }
+
+  @Transactional
+  public Detail decideCompared(String id, String termId, DecisionInput input, Comparison comparison) {
     var saved = owned(id, input.revision());
     var term = reviewing(saved, termId);
     require(input.decision() != null, "Choose a review decision");
-    var decision = new DecisionEntry(input.decision(), observed(input.date()), text(input.evidence(), 1000));
+    if (comparison != null) {
+      require(saved.record().kind() == Kind.SUBSCRIPTION, "A compared decision requires a subscription");
+      SubscriptionAnalysis.validateComparison(comparison);
+    }
+    var decision = new DecisionEntry(input.decision(), observed(input.date()), text(input.evidence(), 1000), comparison);
     return saveTerm(saved, new Term(term.id(), term.terms(), term.revisions(), append(term.decisions(), decision),
         term.attempts(), null), null);
   }
@@ -218,7 +227,7 @@ class ContractsService {
         && old.latest().confirmation().outcome() == Outcome.CANCELLED, "Only a closed contract can be reactivated");
     var terms = validTerms(input.next());
     require(!terms.start().isBefore(old.latest().confirmation().effective()), "Reactivation cannot precede closure");
-    return save(saved, new Record(old.name(), old.kind(), old.assessment(), append(old.terms(), Term.open(terms))));
+    return save(saved, new Record(old.name(), old.kind(), old.assessment(), append(old.terms(), Term.open(terms)), old.analysis()));
   }
 
   static Saved visible(ContractStore store, String id) {
@@ -283,7 +292,7 @@ class ContractsService {
     var old = saved.record();
     var terms = replaceLatest(old.terms(), term);
     if (next != null) terms = append(terms, next);
-    return save(saved, new Record(old.name(), old.kind(), old.assessment(), terms));
+    return save(saved, new Record(old.name(), old.kind(), old.assessment(), terms, old.analysis()));
   }
 
   private static List<Term> replaceLatest(List<Term> terms, Term replacement) {

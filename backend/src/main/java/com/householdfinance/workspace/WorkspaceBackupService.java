@@ -177,6 +177,8 @@ public class WorkspaceBackupService {
                 }
                 if (table.equals("CATEGORIES"))
                     com.householdfinance.service.LegacyMoney.parse(row.get(data.columns().indexOf("BUDGET")),false);
+                if (table.equals("HOUSEHOLD_CONTRACTS"))
+                    com.householdfinance.contracts.SubscriptionAnalysis.validateRecovery(row.get(data.columns().indexOf("PAYLOAD")), json);
             }
         }
         if(archive.version()>=5){
@@ -255,6 +257,16 @@ public class WorkspaceBackupService {
             int owner=contracts.columns().indexOf("OWNER_ID");
             if(contracts.rows().stream().anyMatch(row -> !ids.contains(row.get(owner))))
                 throw new IllegalArgumentException("Backup has contracts without an owning identity");
+            var accountData=archive.tables().get("LEDGER_ACCOUNTS");
+            var entryData=archive.tables().get("LEDGER_ENTRIES");
+            Map<String,String> accountOwners=new HashMap<>(), entryAccounts=new HashMap<>();
+            for(var row:accountData.rows())accountOwners.put(row.get(accountData.columns().indexOf("ID")),row.get(accountData.columns().indexOf("OWNER_ID")));
+            for(var row:entryData.rows())entryAccounts.put(row.get(entryData.columns().indexOf("ID")),row.get(entryData.columns().indexOf("ACCOUNT_ID")));
+            for(var row:contracts.rows())for(var reference:com.householdfinance.contracts.SubscriptionAnalysis.recoveryReferences(row.get(contracts.columns().indexOf("PAYLOAD")),json)) {
+                // Missing/deleted evidence is retained as an unavailable reference, never as a cached total.
+                if(entryAccounts.containsKey(reference) && !Objects.equals(row.get(owner),Objects.toString(accountOwners.get(entryAccounts.get(reference)),"owner")))
+                    throw new IllegalArgumentException("Backup analysis references activity owned by another identity");
+            }
             var alerts=archive.tables().get("CONTRACT_REVIEW_ALERTS");
             int recipient=alerts.columns().indexOf("RECIPIENT_ID");
             if(alerts.rows().stream().anyMatch(row -> !ids.contains(row.get(recipient))))

@@ -672,6 +672,12 @@ public class LedgerService {
     return e.kind.equals("ACTIVITY") ? Math.max(0, -e.amountMinor) : 0;
   }
 
+  static String reviewedFlowCategory(LedgerEntry entry, Map<String, LedgerEntry> visibleSources) {
+    if (!isReversalRelationship(entry)) return entry.categoryId;
+    var original = entry.linkedEntryId == null ? null : visibleSources.get(entry.linkedEntryId);
+    return original == null || !original.reviewState.equals("CONFIRMED") ? null : original.categoryId;
+  }
+
   public static long incomeContribution(LedgerEntry e) {
     if (!e.status.equals("BOOKED") || isTransferRelationship(e)) return 0;
     if (isReversalRelationship(e)) return Math.min(0, e.amountMinor);

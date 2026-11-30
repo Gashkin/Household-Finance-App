@@ -39,7 +39,12 @@ final class ContractReview {
   }
 
   record Assessment(Usage usage, Closing closing, String notes) {}
-  record DecisionEntry(Decision decision, LocalDate date, String evidence) {}
+  record ComparisonBasis(String termId, Terms terms, Confirmation confirmation) {}
+  record Comparison(String choice, LocalDate horizonStart, LocalDate horizonEnd, LocalDate changeDate,
+      Price alternative, Frequency alternativeFrequency, Price fee, String assumptions, List<ComparisonBasis> basis) {}
+  record DecisionEntry(Decision decision, LocalDate date, String evidence, Comparison comparison) {
+    DecisionEntry(Decision decision, LocalDate date, String evidence) { this(decision, date, evidence, null); }
+  }
   record Attempt(Decision action, LocalDate date, String evidence) {}
   record Confirmation(Outcome outcome, LocalDate date, LocalDate effective, String evidence) {}
   record TermRevision(LocalDate recordedOn, Terms previous) {}
@@ -66,7 +71,10 @@ final class ContractReview {
     }
   }
 
-  record Record(String name, Kind kind, Assessment assessment, List<Term> terms) {
+  record Record(String name, Kind kind, Assessment assessment, List<Term> terms, SubscriptionAnalysis.Input analysis) {
+    Record(String name, Kind kind, Assessment assessment, List<Term> terms) {
+      this(name, kind, assessment, terms, null);
+    }
     Term latest() { return terms.getLast(); }
 
     Term asOf(LocalDate today) {

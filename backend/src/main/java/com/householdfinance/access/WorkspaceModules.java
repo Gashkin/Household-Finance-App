@@ -33,7 +33,8 @@ public final class WorkspaceModules {
   }
 
   private enum Module {
-    OVERVIEW("overview", "Overview", Grant.READ, new Item("money", "Money position")),
+    OVERVIEW("overview", "Overview", Grant.READ, new Item("money", "Money position"),
+        new Item("reports", "Reports")),
     ACTIVITY("activity", "Activity", Grant.READ,
         new Item("member", "Spending & purchases"),
         new Item("review", "Review & reconcile", Grant.EDIT)),
@@ -101,6 +102,8 @@ public final class WorkspaceModules {
   private static final Set<String> PERSONAL_PATHS = Set.of(
       "/api/access/me", "/api/access/reauth", "/api/access/recovery-code",
       "/api/workspace/lock", "/api/workspace/status", "/auth/me");
+  private static final Set<String> REPORT_PATHS = Set.of(
+      "/api/reports", "/api/reports/options", "/api/reports/download");
   private static final Set<String> POSITION_PATHS = Set.of(
       "/api/ledger", "/api/ledger/shared", "/api/ledger/history", "/api/ledger/publish");
   private static final Set<String> READ_ONLY_CALCULATIONS = Set.of(
@@ -115,6 +118,7 @@ public final class WorkspaceModules {
   }
 
   public static boolean permits(String path, String method, Actor actor) {
+    if (REPORT_PATHS.contains(path)) return actor != null && actor.reads() && readMethod(method);
     var access = apiAccess(path);
     // These existing POST calculations read permitted evidence without saving changes.
     String operation = method.equals("POST") && READ_ONLY_CALCULATIONS.contains(path) ? "GET" : method;

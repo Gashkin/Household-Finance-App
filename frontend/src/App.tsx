@@ -21,6 +21,7 @@ import MoneyPositionWorkspace from './components/MoneyPositionWorkspace';
 import PermittedPosition from './components/PermittedPosition';
 import PlanAheadWorkspace from './components/PlanAheadWorkspace';
 import PlannerWorkspace from './components/PlannerWorkspace';
+import ReportsWorkspace from './components/ReportsWorkspace';
 import WorkspaceRecovery from './components/WorkspaceRecovery';
 
 function currentRoute() {
@@ -131,6 +132,7 @@ function App() {
         return identity?.canEdit
           ? <MoneyPositionWorkspace openDecision={() => openItem('decision')} />
           : <PermittedPosition />;
+      case 'reports': return <ReportsWorkspace />;
       case 'member': return <MemberWorkspace />;
       case 'review': return <ActivityReviewWorkspace />;
       case 'forecast': return <PlanAheadWorkspace />;
