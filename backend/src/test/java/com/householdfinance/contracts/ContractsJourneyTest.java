@@ -370,6 +370,44 @@ class ContractsJourneyTest {
   }
 
   @Test
+  void directComparedDecisionKeepsImmutablePublicAssumptionsAfterAnalysisAndPriceEdits() throws Exception {
+    var reader=enrol("snapshotreader","READER");
+    var terms=new Terms("Synthetic snapshot service","Plan",TermType.ROLLING,JULY.minusMonths(1),true,
+        UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,verified(JULY),JULY,null,null,Frequency.MONTHLY,
+        null,new Price("12.00","EUR",JULY.minusMonths(1)),null,null,null);
+    var created=call("POST",API,owner,createInput("Synthetic decision snapshot",terms),201);
+    String root=API+"/"+id(created), path=root+"/analysis";
+    var input=new SubscriptionAnalysis.Input(JULY.minusDays(30),JULY,List.of(),7,"PRIVATE usage diary",
+        JULY,JULY.plusMonths(2).minusDays(1),JULY.plusDays(15),new Price("6.00","EUR",JULY.plusDays(15)),
+        Frequency.MONTHLY,new Price("2.00","EUR",null),"Synthetic advertised offer");
+    var preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(1L,input),200);
+    var decided=call("POST",path+"/decision",owner,new SubscriptionAnalysis.Reviewed(1L,input,
+        preview.path("fingerprint").asText(),Decision.RENEW,"DOWNGRADE",null),200);
+    var snapshot=decided.at("/terms/0/term/decisions/0/comparison");
+    assertEquals(JULY.plusDays(15).toString(),snapshot.path("changeDate").asText());
+    assertEquals("6.00",snapshot.at("/alternative/amount").asText());
+    assertEquals("MONTHLY",snapshot.path("alternativeFrequency").asText());
+    assertEquals("2.00",snapshot.at("/fee/amount").asText());
+    assertEquals("12.00",snapshot.at("/basis/0/terms/standardPrice/amount").asText());
+    assertTrue(decided.at("/terms/0/term/decisions/0/evidence").asText().contains("26.00 EUR"));
+    assertTrue(call("GET",path,owner,null,200).path("input").isNull());
+    var changed=new SubscriptionAnalysis.Input(input.from(),input.to(),List.of(),9,"PRIVATE changed diary",
+        input.horizonStart(),input.horizonEnd(),JULY.plusDays(20),new Price("99.00","EUR",JULY.plusDays(20)),
+        Frequency.YEARLY,new Price("5.00","EUR",null),"Changed assumptions");
+    call("PUT",path,owner,new SubscriptionAnalysis.Request(2L,changed),200);
+    var revised=new Terms(terms.provider(),terms.plan(),terms.type(),terms.start(),true,UNKNOWN,UNKNOWN,UNKNOWN,UNKNOWN,
+        verified(JULY),JULY,null,null,Frequency.MONTHLY,null,new Price("30.00","EUR",terms.start()),null,null,null);
+    call("PUT",root+"/terms/"+term(created),owner,new ContractsService.Edit(3L,"Synthetic decision snapshot",null,revised),200);
+    assertEquals(snapshot,call("GET",root,owner,null,200).at("/terms/0/term/decisions/0/comparison"));
+    call("POST",root+"/sharing",owner,new ContractsService.Sharing(4L,true),200);
+    var exported=call("GET",API+"/export",reader,null,200).get(0);
+    assertEquals(snapshot,exported.at("/terms/0/term/decisions/0/comparison"));
+    assertFalse(exported.toString().contains("PRIVATE"));
+    assertFalse(snapshot.has("transactionIds"));assertFalse(snapshot.has("uses"));
+    assertTrue(snapshot.at("/basis/0/terms/references").isNull());
+  }
+
+  @Test
   void concurrentAnalysisSavesAllowOneWinnerAndNoLifecycleSideEffects() throws Exception {
     var created=call("POST",API,owner,createInput("Synthetic concurrent value",terms("Synthetic service",JULY,UNKNOWN,UNKNOWN,JULY,true,null)),201);
     String root=API+"/"+id(created);

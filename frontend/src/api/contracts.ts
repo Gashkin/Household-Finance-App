@@ -29,6 +29,11 @@ export type Kind = 'CONTRACT' | 'SUBSCRIPTION';
 export type Assessment = { usage: string; closing: string; notes: string | null };
 export type Decision = 'KEEP' | 'RENEW' | 'SWITCH' | 'CANCEL' | 'UNDECIDED';
 export type Outcome = 'RENEWED' | 'SWITCHED' | 'CANCELLED';
+export type Comparison = {
+  choice: string; horizonStart: string; horizonEnd: string; changeDate: string | null;
+  alternative: Price | null; alternativeFrequency: string | null; fee: Price | null; assumptions: string | null;
+  basis: { termId: string; terms: Terms; confirmation: { outcome: Outcome; date: string; effective: string; evidence: string } | null }[];
+};
 export type Stage = 'UPCOMING' | 'NEEDS_DATE' | 'DUE' | 'OVERDUE' | 'COMPLETED';
 export type Summary = {
   id: string; name: string; kind: Kind; status: 'UPCOMING' | 'ACTIVE' | 'CLOSED';
@@ -42,7 +47,7 @@ export type TermView = {
     id: string;
     terms: Terms;
     revisions: { recordedOn: string; previous: Terms }[];
-    decisions: { decision: Decision; date: string; evidence: string | null }[];
+    decisions: { decision: Decision; date: string; evidence: string | null; comparison?: Comparison | null }[];
     attempts: { action: Decision; date: string; evidence: string }[];
     confirmation: { outcome: Outcome; date: string; effective: string; evidence: string } | null;
   };

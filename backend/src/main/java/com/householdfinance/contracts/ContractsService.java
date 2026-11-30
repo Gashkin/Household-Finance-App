@@ -144,10 +144,19 @@ class ContractsService {
 
   @Transactional
   public Detail decide(String id, String termId, DecisionInput input) {
+    return decideCompared(id, termId, input, null);
+  }
+
+  @Transactional
+  public Detail decideCompared(String id, String termId, DecisionInput input, Comparison comparison) {
     var saved = owned(id, input.revision());
     var term = reviewing(saved, termId);
     require(input.decision() != null, "Choose a review decision");
-    var decision = new DecisionEntry(input.decision(), observed(input.date()), text(input.evidence(), 1000));
+    if (comparison != null) {
+      require(saved.record().kind() == Kind.SUBSCRIPTION, "A compared decision requires a subscription");
+      SubscriptionAnalysis.validateComparison(comparison);
+    }
+    var decision = new DecisionEntry(input.decision(), observed(input.date()), text(input.evidence(), 1000), comparison);
     return saveTerm(saved, new Term(term.id(), term.terms(), term.revisions(), append(term.decisions(), decision),
         term.attempts(), null), null);
   }

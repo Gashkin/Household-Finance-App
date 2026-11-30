@@ -90,4 +90,17 @@ class SubscriptionAnalysisTest {
     assertNull(SubscriptionAnalysis.scenarios(new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(fixed))),input(null),DAY).getFirst().cost());
     assertNull(SubscriptionAnalysis.annual(fixed,DAY.plusDays(2)));
   }
+
+  @Test void announcedChangeCannotExtendTheOldPriceUntilALaterStandardStart() {
+    var change=new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(5),"Synthetic announcement",null);
+    var t=new Terms("Synthetic service","Plan",TermType.ROLLING,DAY.minusMonths(1),true,UNKNOWN,UNKNOWN,UNKNOWN,
+        change,new DatedEvidence(Certainty.VERIFIED,DAY.plusDays(6),"Synthetic schedule",null),DAY,null,null,
+        Frequency.MONTHLY,new Price("5.00","EUR",DAY.minusMonths(1)),new Price("12.00","EUR",DAY.plusDays(10)),null,null,null);
+    assertEquals("5.00",SubscriptionAnalysis.priceOn(t,DAY.plusDays(4)).amount());
+    assertNull(SubscriptionAnalysis.priceOn(t,DAY.plusDays(5)));
+    assertNull(SubscriptionAnalysis.priceOn(t,DAY.plusDays(6)));
+    assertEquals("12.00",SubscriptionAnalysis.priceOn(t,DAY.plusDays(10)).amount());
+    var record=new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(t)));
+    assertNull(SubscriptionAnalysis.scenarios(record,input(null),DAY).getFirst().cost());
+  }
 }

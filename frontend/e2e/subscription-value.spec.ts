@@ -28,6 +28,13 @@ test('compare subscription choices without provider action, save and reload date
     } });
     expect(cashResponse.ok(), await cashResponse.text()).toBeTruthy(); cash = await cashResponse.json();
   }
+  if (cash.reconciledDate && cash.reconciledDate >= today) {
+    const reopened = await page.request.post(BACKEND_URL + '/api/ledger/accounts/' + cash.id + '/reopen', { headers,
+      data: { revision: cash.revision, reason: 'Synthetic subscription fixture adds a new reviewed receipt' } });
+    expect(reopened.ok(), await reopened.text()).toBeTruthy();
+    const refreshed = await (await page.request.get(BACKEND_URL + '/api/ledger?asOf=' + today)).json();
+    cash = refreshed.accounts.find((account: { id: string }) => account.id === cash.id);
+  }
   const categoryResponse = await page.request.post(BACKEND_URL + '/api/ledger/review/categories', { headers, data: {
     revision: null, name: 'Synthetic value category ' + name, parentId: null, retired: false, budgetEuro: '0.00', mergeInto: null, reason: 'Synthetic source',
   } });
@@ -36,7 +43,7 @@ test('compare subscription choices without provider action, save and reload date
     revision: cash.revision, row: { reference: 'value-' + name, date: today, description: 'Synthetic value charge ' + name, amountEuro: '-12.00', status: 'BOOKED', kind: 'ACTIVITY' },
     source: 'Synthetic receipt', acknowledgedOverlap: true,
   } });
-  expect(activityResponse.ok()).toBeTruthy();
+  expect(activityResponse.ok(), await activityResponse.text()).toBeTruthy();
   const queue = await (await page.request.get(BACKEND_URL + '/api/ledger/review/queue?account=' + cash.id + '&from=' + today + '&to=' + today)).json();
   const item = queue.find((row: { entry: { reference: string } }) => row.entry.reference === 'value-' + name);
   expect(item).toBeTruthy();
@@ -70,6 +77,8 @@ test('compare subscription choices without provider action, save and reload date
   await expect(panel.getByLabel('Usage count source or note')).toHaveValue('Synthetic dated usage diary');
   await page.reload();
   await expect(panel.getByLabel('Reported uses in this exact spend period')).toHaveValue('4');
+  await panel.getByLabel('Alternative price', { exact: true }).fill('7.00');
+  await panel.getByRole('button', { name: 'Recalculate cost and value' }).click();
   await panel.getByLabel('Reviewed comparison').selectOption('DOWNGRADE');
   await panel.getByLabel('Lifecycle decision').selectOption('RENEW');
   await panel.getByRole('button', { name: 'Record reviewed comparison decision' }).click();
@@ -77,8 +86,22 @@ test('compare subscription choices without provider action, save and reload date
   await expect(page.getByRole('button', { name: 'Continue with provider', exact: true })).toBeVisible();
   const current = await (await page.request.get(BACKEND_URL + '/api/contracts/' + detail.summary.id)).json();
   expect(current.terms[0].term.attempts).toEqual([]); expect(current.terms[0].term.confirmation).toBeNull();
+  const compared = current.terms[0].term.decisions.at(-1).comparison;
+  expect(compared.changeDate).toBe(today); expect(compared.alternative.amount).toBe('7.00');
+  expect(compared.alternativeFrequency).toBe('MONTHLY'); expect(compared.fee.amount).toBe('0.00');
+  expect(compared).not.toHaveProperty('uses'); expect(compared).not.toHaveProperty('transactionIds');
+  const savedAnalysis = await (await page.request.get(BACKEND_URL + '/api/contracts/' + detail.summary.id + '/analysis')).json();
+  expect(savedAnalysis.input.alternative.amount).toBe('6.00');
+  await page.getByText('Reviewed comparison assumptions', { exact: true }).click();
+  await expect(page.getByText(/Alternative: 7.00 EUR/)).toBeVisible();
   await page.screenshot({ path: info.outputPath('subscription-value.png'), fullPage: true });
   const viewport = page.viewportSize()!.width;
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport);
   expect(await panel.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(viewport);
+  const closingLedger = await (await page.request.get(BACKEND_URL + '/api/ledger?asOf=' + today)).json();
+  const closing = closingLedger.accounts.find((account: { id: string }) => account.id === cash.id);
+  const reconciled = await page.request.post(BACKEND_URL + '/api/ledger/accounts/' + cash.id + '/reconcile?asOf=' + today, { headers, data: {
+    revision: closing.revision, statementEuro: (closing.bookedMinor / 100).toFixed(2), source: 'Synthetic fixture closing statement', commit: true, acceptAdjustment: false,
+  } });
+  expect(reconciled.ok(), await reconciled.text()).toBeTruthy();
 });

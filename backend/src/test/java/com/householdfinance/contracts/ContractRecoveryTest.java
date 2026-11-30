@@ -30,7 +30,7 @@ class ContractRecoveryTest {
 
   @Test
   void analysisSurvivesRestartEncryptedRecoveryAndLifecycleWithoutCachingTrust() throws Exception {
-    byte[] encrypted; String id; SubscriptionAnalysis.Input input;
+    byte[] encrypted; String id; SubscriptionAnalysis.Input input; Comparison compared;
     try(var app=start("analysis-source")) {
       var service=app.getBean(ContractsService.class); var analysis=app.getBean(SubscriptionAnalysis.class);
       var today=app.getBean(ContractAlerts.class).today();
@@ -39,24 +39,32 @@ class ContractRecoveryTest {
       var detail=service.create(new ContractsService.Create(UUID.randomUUID().toString().replace("-",""),"Synthetic value",Kind.SUBSCRIPTION,null,terms));
       id=detail.summary().id();
       input=new SubscriptionAnalysis.Input(today.minusDays(30),today,java.util.List.of(),5,"Synthetic diary",
-          today,today.plusDays(90),null,null,null,null,null);
-      analysis.save(id,new SubscriptionAnalysis.Request(1L,input));
-      service.decide(id,detail.latestTermId(),new ContractsService.DecisionInput(2L,Decision.CANCEL,today,"Synthetic review"));
+          today,today.plusDays(90),today.plusDays(30),new Price("6.00","EUR",today.plusDays(30)),Frequency.MONTHLY,new Price("2.00","EUR",null),"Synthetic original assumption");
+      var preview=analysis.preview(id,new SubscriptionAnalysis.Request(1L,input));
+      var decision=analysis.decide(id,new SubscriptionAnalysis.Reviewed(1L,input,preview.fingerprint(),Decision.CANCEL,"CANCEL","Synthetic review"));
+      compared=decision.terms().getFirst().term().decisions().getFirst().comparison();
+      assertNull(analysis.load(id).input());
+      input=new SubscriptionAnalysis.Input(input.from(),input.to(),java.util.List.of(),10,"Synthetic changed diary",
+          input.horizonStart(),input.horizonEnd(),today.plusDays(45),new Price("9.00","EUR",today.plusDays(45)),Frequency.YEARLY,new Price("3.00","EUR",null),"Changed assumption");
+      analysis.save(id,new SubscriptionAnalysis.Request(2L,input));
       service.confirm(id,detail.latestTermId(),new ContractsService.ConfirmInput(3L,Outcome.CANCELLED,today,today,"Synthetic confirmation",null));
       var reactivated=new Terms("Synthetic streaming","Plan",TermType.ROLLING,today,true,
           null,null,null,null,null,today,null,null,Frequency.MONTHLY,null,new Price("12.00","EUR",today),null,null,null);
       service.reactivate(id,new ContractsService.Reactivate(4L,reactivated));
       assertEquals(input,analysis.load(id).input()); assertNull(analysis.load(id).actual());
+      assertEquals(compared,service.detail(id).terms().getFirst().term().decisions().getFirst().comparison());
       encrypted=app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
     }
     try(var app=start("analysis-source")) {
       var loaded=app.getBean(SubscriptionAnalysis.class).load(id);
       assertEquals(input,loaded.input()); assertNull(loaded.actual()); assertNull(loaded.perUse());
+      assertEquals(compared,app.getBean(ContractsService.class).detail(id).terms().getFirst().term().decisions().getFirst().comparison());
     }
     try(var app=start("analysis-restored")) {
       app.getBean(WorkspaceBackupService.class).restore(encrypted,PASSPHRASE,CONFIRM);
       assertEquals(input,app.getBean(SubscriptionAnalysis.class).load(id).input());
       assertNull(app.getBean(SubscriptionAnalysis.class).load(id).actual());
+      assertEquals(compared,app.getBean(ContractsService.class).detail(id).terms().getFirst().term().decisions().getFirst().comparison());
     }
     try(var app=start("analysis-invalid")) {
       var json=app.getBean(ObjectMapper.class);
@@ -72,6 +80,15 @@ class ContractRecoveryTest {
       assertThrows(IllegalArgumentException.class,()->backup.restore(invalid,PASSPHRASE,CONFIRM));
       assertEquals(before,backup.counts());
       assertEquals(0,app.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM HOUSEHOLD_CONTRACTS",Integer.class));
+      var privateArchive=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(BackupCrypto.decrypt(encrypted,PASSPHRASE));
+      var privateRow=(com.fasterxml.jackson.databind.node.ArrayNode)privateArchive.at("/tables/HOUSEHOLD_CONTRACTS/rows/0");
+      var privateRecord=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(privateRow.get(payload).asText());
+      var privateTerms=(com.fasterxml.jackson.databind.node.ObjectNode)privateRecord.at("/terms/0/decisions/0/comparison/basis/0/terms");
+      privateTerms.set("references",json.createObjectNode().putNull("billId").put("accountId",UUID.randomUUID().toString()).put("transactionId",UUID.randomUUID().toString()));
+      privateRow.set(payload,json.getNodeFactory().textNode(json.writeValueAsString(privateRecord)));
+      var privateEnvelope=BackupCrypto.encrypt(json.writeValueAsBytes(privateArchive),PASSPHRASE);
+      assertThrows(IllegalArgumentException.class,()->backup.restore(privateEnvelope,PASSPHRASE,CONFIRM));
+      assertEquals(before,backup.counts());
     }
     try(var app=start("analysis-legacy")) {
       var json=app.getBean(ObjectMapper.class);
@@ -81,12 +98,14 @@ class ContractRecoveryTest {
       for(var row:contracts.rows()) {
         var copy=new java.util.ArrayList<>(row);int payload=contracts.columns().indexOf("PAYLOAD");
         var record=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(copy.get(payload));record.remove("analysis");
+        for(var term:record.path("terms"))for(var decision:term.path("decisions"))((com.fasterxml.jackson.databind.node.ObjectNode)decision).remove("comparison");
         copy.set(payload,json.writeValueAsString(record));rows.add(copy);
       }
       tables.put("HOUSEHOLD_CONTRACTS",new WorkspaceBackupService.TableData(contracts.columns(),rows));
       var old=BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(9,archive.createdAt(),tables)),PASSPHRASE);
       app.getBean(WorkspaceBackupService.class).restore(old,PASSPHRASE,CONFIRM);
       assertNull(app.getBean(SubscriptionAnalysis.class).load(id).input());
+      assertNull(app.getBean(ContractsService.class).detail(id).terms().getFirst().term().decisions().getFirst().comparison());
     }
   }
 

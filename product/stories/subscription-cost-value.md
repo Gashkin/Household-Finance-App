@@ -32,6 +32,11 @@ or confirmation. GBD-41's Continue with provider journey remains the next step.
 Decision evidence copies the choice, horizon, estimated cost and assumptions to the
 contract's lifecycle history, which follows the contract's sharing setting. Private charge
 IDs, actuals, usage counts and usage notes are never included in that shared evidence.
+Each compared decision also retains immutable structured dates, alternative price/frequency,
+fee and a reference-free copy of the contract price basis. This works without first saving
+analysis inputs, survives later analysis edits and encrypted recovery, and is visible under
+Reviewed comparison assumptions in decision history. It never includes private charge IDs
+or dated usage counts, and is historical evidence rather than a current-cost claim.
 
 Selected activity and usage inputs are owner-private, including on shared contracts and
 JSON exports. Shared readers see term-based annual estimates and price history only.

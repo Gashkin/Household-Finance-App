@@ -194,7 +194,23 @@ function TermDetails({ view, today }: { view: TermView; today: string }) {
     </details>}
     <h4>Decision and provider history</h4>
     <ul className="contract-history">
-      {term.decisions.map((entry, i) => <li key={'decision' + i}>{entry.date} · Decision: {label(entry.decision)}{entry.evidence && ' · ' + entry.evidence}</li>)}
+      {term.decisions.map((entry, i) => <li key={'decision' + i}>{entry.date} · Decision: {label(entry.decision)}{entry.evidence && ' · ' + entry.evidence}
+        {entry.comparison && <details><summary>Reviewed comparison assumptions</summary>
+          <p>{label(entry.comparison.choice)} estimate for {entry.comparison.horizonStart} through {entry.comparison.horizonEnd}.
+            {' '}Assumed change date: {entry.comparison.changeDate ?? 'Not entered'}.</p>
+          <p>Alternative: {entry.comparison.alternative ? entry.comparison.alternative.amount + ' ' + entry.comparison.alternative.currency : 'Not entered'}
+            {entry.comparison.alternativeFrequency && ' · ' + label(entry.comparison.alternativeFrequency)}.
+            {' '}Exit/change fee: {entry.comparison.fee ? entry.comparison.fee.amount + ' ' + entry.comparison.fee.currency : 'Unknown'}.
+            {' '}{entry.comparison.assumptions}</p>
+          <p>Price basis captured at review; these historical assumptions do not update when current analysis changes.</p>
+          <ul>{entry.comparison.basis.map(basis => <li key={basis.termId}>{basis.terms.provider}, term {basis.terms.start}, {label(basis.terms.frequency ?? 'UNKNOWN')}.
+            {' '}Standard {basis.terms.standardPrice ? basis.terms.standardPrice.amount + ' ' + basis.terms.standardPrice.currency + ' from ' + (basis.terms.standardPrice.effectiveFrom ?? 'unknown') : 'unknown'};
+            {' '}introductory {basis.terms.promotionalPrice ? basis.terms.promotionalPrice.amount + ' ' + basis.terms.promotionalPrice.currency + ' from ' + (basis.terms.promotionalPrice.effectiveFrom ?? 'unknown') : 'none recorded'}.
+            {' '}Next charge: {basis.terms.nextCharge.date ?? 'Unknown'}. Source: {basis.terms.reviewSource ?? basis.terms.nextCharge.source ?? 'Not recorded'}.
+            {basis.confirmation && ' Confirmed ' + label(basis.confirmation.outcome) + ' effective ' + basis.confirmation.effective + '.'}
+          </li>)}</ul>
+        </details>}
+      </li>)}
       {term.attempts.map((entry, i) => <li key={'attempt' + i}>{entry.date} · Attempted: {label(entry.action)} · {entry.evidence}</li>)}
       {confirmation
         ? <li>Provider confirmed {label(confirmation.outcome).toLowerCase()} on {confirmation.date}, effective {confirmation.effective} · {confirmation.evidence} · Owner-recorded evidence; not independently verified by the app.</li>

@@ -95,8 +95,11 @@ public class SubscriptionAnalysis {
     var evidence="Cost comparison "+request.choice()+"; "+input.horizonStart()+" to "+input.horizonEnd()
         +"; estimated cost "+estimatedCost+"; not provider confirmation. Assumptions: "
         +Objects.toString(input.assumption(),"none")+". "+Objects.toString(text(request.evidence(),250),"");
-    return lifecycle.decide(id,saved.record().latest().id(),new ContractsService.DecisionInput(
-        saved.revision(),request.decision(),clock.today(),evidence));
+    var comparison=new Comparison(request.choice(),input.horizonStart(),input.horizonEnd(),input.changeDate(),
+        input.alternative(),input.alternativeFrequency(),input.fee(),input.assumption(),saved.record().terms().stream()
+            .map(term -> new ComparisonBasis(term.id(),term.terms().withReferences(null),term.confirmation())).toList());
+    return lifecycle.decideCompared(id,saved.record().latest().id(),new ContractsService.DecisionInput(
+        saved.revision(),request.decision(),clock.today(),evidence),comparison);
   }
 
   private ContractStore.Saved subscription(String id) {
@@ -207,7 +210,7 @@ public class SubscriptionAnalysis {
     var promo=t.promotionalPrice(); var standard=t.standardPrice();
     LocalDate standardFrom=standard==null ? null : standard.effectiveFrom();
     if(t.priceChange().certainty()!=Certainty.UNKNOWN && !day.isBefore(t.priceChange().date())
-        && (standardFrom==null || standardFrom.isBefore(t.priceChange().date()))) return null;
+        && (standardFrom==null || standardFrom.isBefore(t.priceChange().date()) || day.isBefore(standardFrom))) return null;
     if(promo!=null && standardFrom==null && t.promotion().certainty()==Certainty.VERIFIED)
       standardFrom=t.promotion().date().plusDays(1);
     if(promo!=null && promo.effectiveFrom()!=null && standardFrom!=null && !promo.effectiveFrom().isBefore(standardFrom))return null;
@@ -316,6 +319,24 @@ public class SubscriptionAnalysis {
     }catch(Exception e){throw new IllegalArgumentException("Invalid subscription analysis references in backup");}
   }
 
+  static void validateComparison(Comparison c) {
+    require(c!=null && Set.of("KEEP","DOWNGRADE","CANCEL").contains(Objects.toString(c.choice(),"")),"Invalid compared choice");
+    validate(new Input(c.horizonStart(),c.horizonEnd(),List.of(),null,null,c.horizonStart(),c.horizonEnd(),
+        c.changeDate(),c.alternative(),c.alternativeFrequency(),c.fee(),c.assumptions()));
+    require(c.basis()!=null && !c.basis().isEmpty(),"Compared decision needs its price basis");
+    for(var basis:c.basis()) {
+      require(basis!=null,"Invalid comparison basis"); uuid(basis.termId());
+      var terms=ContractReview.validate(basis.terms());
+      require(terms.references()==null,"A comparison must not include private source references");
+      if(basis.confirmation()!=null) {
+        var confirmation=basis.confirmation(); date(confirmation.date()); date(confirmation.effective());
+        require(confirmation.outcome()!=null && confirmation.date()!=null && confirmation.effective()!=null
+            && !confirmation.effective().isBefore(terms.start()),"Invalid comparison outcome basis");
+        required(confirmation.evidence(),1000,"Provider evidence");
+      }
+    }
+  }
+
   /** Called before backup inserts; source visibility is rechecked during every analysis read. */
   public static void validateRecovery(String payload,ObjectMapper json) {
     try {
@@ -324,6 +345,10 @@ public class SubscriptionAnalysis {
       var record=json.readValue(payload,ContractReview.Record.class);
       if(record.analysis()!=null) {
         require(record.kind()==Kind.SUBSCRIPTION,"Analysis requires a subscription"); validate(record.analysis());
+      }
+      for(var term:record.terms()) for(var decision:term.decisions()) if(decision.comparison()!=null) {
+        require(record.kind()==Kind.SUBSCRIPTION,"Compared decision requires a subscription");
+        validateComparison(decision.comparison());
       }
     }catch(Exception e){throw new IllegalArgumentException("Invalid subscription analysis in backup");}
   }
