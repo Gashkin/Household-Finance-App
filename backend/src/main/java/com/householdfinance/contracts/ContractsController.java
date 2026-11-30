@@ -18,12 +18,15 @@ import org.springframework.web.server.ResponseStatusException;
 class ContractsController {
   private final ContractsService contracts;
   private final ContractAlerts alerts;
+  private final ReviewEmails emails;
   private final SubscriptionDiscoveryService discovery;
   private final ObjectMapper json;
 
-  ContractsController(ContractsService contracts, ContractAlerts alerts, SubscriptionDiscoveryService discovery, ObjectMapper json) {
+  ContractsController(ContractsService contracts, ContractAlerts alerts, ReviewEmails emails,
+      SubscriptionDiscoveryService discovery, ObjectMapper json) {
     this.contracts = contracts;
     this.alerts = alerts;
+    this.emails = emails;
     this.discovery = discovery;
     this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
@@ -32,6 +35,27 @@ class ContractsController {
 
   @GetMapping
   Object list() { return contracts.list(); }
+
+  record EmailAddress(String address) {}
+  record EmailCode(String code) {}
+  record EmailConsent(Boolean enabled) {}
+
+  @GetMapping("/reminders") Object emailStatus() { return emails.status(); }
+
+  @PostMapping("/reminders/verification") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailVerification(HttpServletRequest request) throws IOException {
+    emails.requestVerification(body(request, EmailAddress.class).address());
+  }
+
+  @PostMapping("/reminders/verify") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void verifyEmail(HttpServletRequest request) throws IOException {
+    emails.verify(body(request, EmailCode.class).code());
+  }
+
+  @PostMapping("/reminders/consent") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailConsent(HttpServletRequest request) throws IOException {
+    emails.consent(body(request, EmailConsent.class).enabled());
+  }
 
   @GetMapping("/{id}")
   Object detail(@PathVariable String id) { return contracts.detail(id); }

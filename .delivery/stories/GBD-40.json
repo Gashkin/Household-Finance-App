@@ -1,0 +1,11 @@
+{
+  "work_id": "GBD-40",
+  "page_id": "423d3419-fef0-8104-8b74-da339802f985",
+  "branch": "story/40-delivery",
+  "artifacts": [
+    { "path": "backend/src/main/java/com/householdfinance/contracts/ReviewEmails.java", "contains": ["FIRST_ATTEMPT", "SUPPRESSED", "Duration.ofHours(12)"] },
+    { "path": "frontend/src/components/ReviewEmailSettings.tsx", "contains": ["Enable email reminders", "Verify email"] },
+    { "path": "backend/src/test/java/com/householdfinance/contracts/ReviewEmailsTest.java", "contains": ["localMidnightRetryAndRepeatedSchedulersUseOneStableProviderKey", "requiresVerificationAndSeparateConsent"] },
+    { "path": "product/stories/external-review-reminders.md", "contains": ["REMINDER_EMAIL_API_KEY", "versions 1–8"] }
+  ]
+}
