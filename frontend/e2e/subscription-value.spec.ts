@@ -78,5 +78,7 @@ test('compare subscription choices without provider action, save and reload date
   const current = await (await page.request.get(BACKEND_URL + '/api/contracts/' + detail.summary.id)).json();
   expect(current.terms[0].term.attempts).toEqual([]); expect(current.terms[0].term.confirmation).toBeNull();
   await page.screenshot({ path: info.outputPath('subscription-value.png'), fullPage: true });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  const viewport = page.viewportSize()!.width;
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport);
+  expect(await panel.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(viewport);
 });
