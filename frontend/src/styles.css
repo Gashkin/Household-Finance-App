@@ -883,3 +883,9 @@ body {
 .contract-history, .contract-alert p { overflow-wrap: anywhere; }
 .contract-snooze { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
 .contract-review-link { display: inline-block; margin: .4rem 0; }
+:root .subscription-analysis { min-width: 0; }
+.analysis-table { overflow-x: auto; max-width: 100%; margin: 1rem 0; }
+.analysis-table table { border-collapse: collapse; width: 100%; min-width: 32rem; }
+.analysis-table th, .analysis-table td { padding: .65rem; border-bottom: 1px solid #b9c8cf; text-align: left; vertical-align: top; }
+.subscription-analysis fieldset { min-width: 0; margin-block: 1rem; }
+.subscription-analysis .contract-list { max-height: 20rem; overflow-y: auto; }

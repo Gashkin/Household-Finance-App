@@ -66,7 +66,10 @@ final class ContractReview {
     }
   }
 
-  record Record(String name, Kind kind, Assessment assessment, List<Term> terms) {
+  record Record(String name, Kind kind, Assessment assessment, List<Term> terms, SubscriptionAnalysis.Input analysis) {
+    Record(String name, Kind kind, Assessment assessment, List<Term> terms) {
+      this(name, kind, assessment, terms, null);
+    }
     Term latest() { return terms.getLast(); }
 
     Term asOf(LocalDate today) {

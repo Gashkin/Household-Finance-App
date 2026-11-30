@@ -7,6 +7,7 @@ import {
 import { dateFields, emptyTerms, label, priceFields, TermsEditor } from './ContractTerms';
 import { ReviewEmailSettings } from './ReviewEmailSettings';
 import { ProviderActionGuide } from './ProviderActionGuide';
+import { SubscriptionCostValue } from './SubscriptionCostValue';
 
 const decisions: Decision[] = ['UNDECIDED', 'KEEP', 'RENEW', 'SWITCH', 'CANCEL'];
 const outcomes: Outcome[] = ['RENEWED', 'SWITCHED', 'CANCELLED'];
@@ -393,6 +394,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
           {current.summary.status === 'CLOSED' && current.latestTermId === current.summary.currentTermId && selected?.term.id === current.latestTermId && today &&
             <button type="button" onClick={() => setMode('reactivate')}>Reactivate contract</button>}
         </div>}
+        {current.summary.kind === 'SUBSCRIPTION' && !mode && today && <SubscriptionCostValue key={current.summary.id + current.revision} detail={current} today={today} canEdit={canEdit}
+          changed={() => { setRetry(value => value + 1); void refreshInbox(); }} />}
         {mode === 'edit' && <ContractForm detail={current} today={today} save={save} back={() => setMode(null)} />}
         {mode !== 'edit' && <>
           <nav aria-label="Contract terms"><ul className="contract-term-list">{current.terms.map(({ term }) =>

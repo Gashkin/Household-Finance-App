@@ -20,14 +20,16 @@ class ContractsController {
   private final ContractAlerts alerts;
   private final ReviewEmails emails;
   private final SubscriptionDiscoveryService discovery;
+  private final SubscriptionAnalysis analysis;
   private final ObjectMapper json;
 
   ContractsController(ContractsService contracts, ContractAlerts alerts, ReviewEmails emails,
-      SubscriptionDiscoveryService discovery, ObjectMapper json) {
+      SubscriptionDiscoveryService discovery, SubscriptionAnalysis analysis, ObjectMapper json) {
     this.contracts = contracts;
     this.alerts = alerts;
     this.emails = emails;
     this.discovery = discovery;
+    this.analysis = analysis;
     this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
@@ -59,6 +61,29 @@ class ContractsController {
 
   @GetMapping("/{id}")
   Object detail(@PathVariable String id) { return contracts.detail(id); }
+
+  @GetMapping("/{id}/analysis")
+  Object analysis(@PathVariable String id) { return analysis.load(id); }
+
+  @GetMapping("/{id}/analysis/export")
+  ResponseEntity<?> exportAnalysis(@PathVariable String id) {
+    return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=subscription-analysis.json").body(analysis.load(id));
+  }
+
+  @PostMapping("/{id}/analysis/preview")
+  Object previewAnalysis(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.preview(id, body(request, SubscriptionAnalysis.Request.class));
+  }
+
+  @PutMapping("/{id}/analysis")
+  Object saveAnalysis(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.save(id, body(request, SubscriptionAnalysis.Request.class));
+  }
+
+  @PostMapping("/{id}/analysis/decision")
+  Object analysisDecision(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.decide(id, body(request, SubscriptionAnalysis.Reviewed.class));
+  }
 
   @GetMapping("/export")
   ResponseEntity<?> export() {

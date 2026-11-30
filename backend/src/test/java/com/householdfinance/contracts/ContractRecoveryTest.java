@@ -29,6 +29,51 @@ class ContractRecoveryTest {
   private static final String CONFIRM = "RESTORE INTO EMPTY WORKSPACE";
 
   @Test
+  void analysisSurvivesRestartEncryptedRecoveryAndLifecycleWithoutCachingTrust() throws Exception {
+    byte[] encrypted; String id; SubscriptionAnalysis.Input input;
+    try(var app=start("analysis-source")) {
+      var service=app.getBean(ContractsService.class); var analysis=app.getBean(SubscriptionAnalysis.class);
+      var today=app.getBean(ContractAlerts.class).today();
+      var terms=new Terms("Synthetic streaming","Plan",TermType.ROLLING,today.minusMonths(1),true,
+          null,null,null,null,null,today,null,null,Frequency.MONTHLY,null,new Price("12.00","EUR",today.minusMonths(1)),null,null,null);
+      var detail=service.create(new ContractsService.Create(UUID.randomUUID().toString().replace("-",""),"Synthetic value",Kind.SUBSCRIPTION,null,terms));
+      id=detail.summary().id();
+      input=new SubscriptionAnalysis.Input(today.minusDays(30),today,java.util.List.of(),5,"Synthetic diary",
+          today,today.plusDays(90),null,null,null,null,null);
+      analysis.save(id,new SubscriptionAnalysis.Request(1L,input));
+      service.decide(id,detail.latestTermId(),new ContractsService.DecisionInput(2L,Decision.CANCEL,today,"Synthetic review"));
+      service.confirm(id,detail.latestTermId(),new ContractsService.ConfirmInput(3L,Outcome.CANCELLED,today,today,"Synthetic confirmation",null));
+      service.reactivate(id,new ContractsService.Reactivate(4L,terms));
+      assertEquals(input,analysis.load(id).input()); assertNull(analysis.load(id).actual());
+      encrypted=app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
+    }
+    try(var app=start("analysis-source")) {
+      var loaded=app.getBean(SubscriptionAnalysis.class).load(id);
+      assertEquals(input,loaded.input()); assertNull(loaded.actual()); assertNull(loaded.perUse());
+    }
+    try(var app=start("analysis-restored")) {
+      app.getBean(WorkspaceBackupService.class).restore(encrypted,PASSPHRASE,CONFIRM);
+      assertEquals(input,app.getBean(SubscriptionAnalysis.class).load(id).input());
+      assertNull(app.getBean(SubscriptionAnalysis.class).load(id).actual());
+    }
+    try(var app=start("analysis-legacy")) {
+      var json=app.getBean(ObjectMapper.class);
+      var archive=json.readValue(BackupCrypto.decrypt(encrypted,PASSPHRASE),WorkspaceBackupService.Archive.class);
+      var tables=new LinkedHashMap<>(archive.tables()); var contracts=tables.get("HOUSEHOLD_CONTRACTS");
+      var rows=new java.util.ArrayList<java.util.List<String>>();
+      for(var row:contracts.rows()) {
+        var copy=new java.util.ArrayList<>(row);int payload=contracts.columns().indexOf("PAYLOAD");
+        var record=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(copy.get(payload));record.remove("analysis");
+        copy.set(payload,json.writeValueAsString(record));rows.add(copy);
+      }
+      tables.put("HOUSEHOLD_CONTRACTS",new WorkspaceBackupService.TableData(contracts.columns(),rows));
+      var old=BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(9,archive.createdAt(),tables)),PASSPHRASE);
+      app.getBean(WorkspaceBackupService.class).restore(old,PASSPHRASE,CONFIRM);
+      assertNull(app.getBean(SubscriptionAnalysis.class).load(id).input());
+    }
+  }
+
+  @Test
   void migratesVersionFourAndRestoresContractHistoryAndAlertDisposition() throws Exception {
     String source = url("source");
     Flyway.configure().dataSource(source, "sa", "").locations("classpath:db/migration").target("4").load().migrate();

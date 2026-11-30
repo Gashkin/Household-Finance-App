@@ -3,7 +3,7 @@ name: Required CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, story/42-delivery]
   workflow_dispatch:
 
 permissions:
