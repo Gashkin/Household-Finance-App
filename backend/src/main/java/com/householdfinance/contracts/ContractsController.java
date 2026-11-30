@@ -30,7 +30,8 @@ class ContractsController {
     this.emails = emails;
     this.discovery = discovery;
     this.analysis = analysis;
-    this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+    this.json = json.copy().disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+        .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
   }

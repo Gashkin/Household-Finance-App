@@ -45,13 +45,13 @@ public class SubscriptionAnalysis {
     this.lifecycle=lifecycle; this.json=json;
   }
 
-  @Transactional(readOnly=true)
+  @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
   public View load(String id) {
     var saved=subscription(id);
     return compute(saved, AccessContext.owns(saved.owner()) ? saved.record().analysis() : null);
   }
 
-  @Transactional(readOnly=true)
+  @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
   public View preview(String id, Request request) {
     var saved=owned(id, request.revision(), false);
     require(request.input()!=null && request.input().horizonStart()!=null && !request.input().horizonStart().isBefore(clock.today()),"Comparison horizon must start today or later");
@@ -232,10 +232,14 @@ public class SubscriptionAnalysis {
   private record Charge(LocalDate day,Price price) {}
   private static List<Charge> scheduled(ContractReview.Record record,LocalDate from,LocalDate to) {
     var result=new ArrayList<Charge>();
-    for(var t:record.terms()) {
+    for(int index=0;index<record.terms().size();index++) {
+      var t=record.terms().get(index);
       var terms=t.terms();
       var end=to;
-      for(var later:record.terms()) if(later.terms().start().isAfter(terms.start()) && !later.terms().start().isAfter(end))end=later.terms().start().minusDays(1);
+      if(index+1<record.terms().size()) {
+        var nextStart=record.terms().get(index+1).terms().start();
+        if(!nextStart.isAfter(end))end=nextStart.minusDays(1);
+      }
       if(t.confirmation()!=null && t.confirmation().outcome()==Outcome.CANCELLED && !t.confirmation().effective().isAfter(end))end=t.confirmation().effective().minusDays(1);
       var begin=from.isAfter(terms.start()) ? from : terms.start();
       if(end.isBefore(begin))continue;
@@ -300,6 +304,8 @@ public class SubscriptionAnalysis {
   /** Called before backup inserts; source visibility is rechecked during every analysis read. */
   public static void validateRecovery(String payload,ObjectMapper json) {
     try {
+      var uses=json.readTree(payload).path("analysis").path("uses");
+      require(uses.isMissingNode() || uses.isNull() || uses.isIntegralNumber(),"Reported usage must be a whole count");
       var record=json.readValue(payload,ContractReview.Record.class);
       if(record.analysis()!=null) {
         require(record.kind()==Kind.SUBSCRIPTION,"Analysis requires a subscription"); validate(record.analysis());

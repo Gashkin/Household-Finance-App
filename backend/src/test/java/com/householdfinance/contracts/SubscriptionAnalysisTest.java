@@ -50,6 +50,8 @@ class SubscriptionAnalysisTest {
     assertNull(SubscriptionAnalysis.scenarios(record,input(new Price("0.00","USD",null)),DAY).get(1).cost());
     var unknown=terms(Frequency.MONTHLY,null,new Price("10.00","EUR",null),UNKNOWN);
     assertNull(SubscriptionAnalysis.scenarios(new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(Term.open(unknown))),input(null),DAY).getFirst().cost());
+    var replacedSameDay=new ContractReview.Record("Synthetic",Kind.SUBSCRIPTION,null,List.of(record.latest(),Term.open(terms(Frequency.MONTHLY,null,new Price("7.00","EUR",DAY.minusYears(1)),UNKNOWN))));
+    assertEquals("14.00",SubscriptionAnalysis.scenarios(replacedSameDay,input(null),DAY).getFirst().cost().amount());
   }
   @Test void malformedPeriodsCountsPrecisionAndDuplicateSourcesAreRejected() {
     var good=input(null);

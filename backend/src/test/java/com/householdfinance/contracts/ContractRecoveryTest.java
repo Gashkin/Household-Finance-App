@@ -65,7 +65,7 @@ class ContractRecoveryTest {
       int payload=-1;for(int n=0;n<table.path("columns").size();n++)if(table.path("columns").get(n).asText().equals("PAYLOAD"))payload=n;
       var row=(com.fasterxml.jackson.databind.node.ArrayNode)table.path("rows").get(0);
       var record=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(row.get(payload).asText());
-      ((com.fasterxml.jackson.databind.node.ObjectNode)record.path("analysis")).put("uses",-1);
+      ((com.fasterxml.jackson.databind.node.ObjectNode)record.path("analysis")).put("uses",1.5);
       row.set(payload,json.getNodeFactory().textNode(json.writeValueAsString(record)));
       var invalid=BackupCrypto.encrypt(json.writeValueAsBytes(archive),PASSPHRASE);
       var backup=app.getBean(WorkspaceBackupService.class);var before=backup.counts();

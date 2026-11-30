@@ -325,6 +325,9 @@ class ContractsJourneyTest {
     var input=new SubscriptionAnalysis.Input(JULY.minusDays(30),JULY,List.of(debit,refund),4,"Synthetic dated diary",JULY,JULY.plusDays(60),JULY.plusDays(30),new Price("5.00","EUR",JULY.plusDays(30)),Frequency.MONTHLY,new Price("0.00","EUR",null),"Synthetic owner assumption");
     var before=call("GET",root,owner,null,200);
     var ledgerBefore=jdbc.queryForList("SELECT * FROM LEDGER_ENTRIES");
+    var fractional=(com.fasterxml.jackson.databind.node.ObjectNode)json.valueToTree(new SubscriptionAnalysis.Request(1L,input));
+    ((com.fasterxml.jackson.databind.node.ObjectNode)fractional.path("input")).put("uses",1.5);
+    call("POST",path+"/preview",owner,fractional,400);
     call("POST",path+"/preview",null,new SubscriptionAnalysis.Request(1L,input),401);
     call("POST",path+"/preview",reader,new SubscriptionAnalysis.Request(1L,input),403);
     var preview=call("POST",path+"/preview",owner,new SubscriptionAnalysis.Request(1L,input),200);
