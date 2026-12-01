@@ -81,6 +81,23 @@ test('keep payslip corrections while reviewing a changed bank receipt', async ({
   test.setTimeout(75_000);
   const headers = { 'X-Workspace-Request': '1' };
   const suffix = info.project.name + '-' + Date.now();
+  // The full suite shares one backend. Keep this editor's pay deposit private
+  // so other journeys retain their own default account and account capacity.
+  const username = 'pay-' + suffix;
+  const password = 'synthetic-payroll-test-password';
+  const invite = await page.request.post('/api/access/invitations', { headers, data: { username } });
+  expect(invite.ok(), await invite.text()).toBeTruthy();
+  const { code } = await invite.json();
+  const accepted = await page.request.post('/api/access/accept', { headers, data: { code, password, accepted: true } });
+  expect(accepted.ok(), await accepted.text()).toBeTruthy();
+  const users = await (await page.request.get('/api/access/users')).json();
+  const editor = users.find((user: { username: string }) => user.username === username);
+  const grant = await page.request.put('/api/access/users/' + editor.id, {
+    headers, data: { revision: editor.revision, roles: ['EDITOR'], state: 'ACTIVE' },
+  });
+  expect(grant.ok(), await grant.text()).toBeTruthy();
+  const login = await page.request.post('/api/workspace/unlock', { headers, data: { username, password } });
+  expect(login.status()).toBe(204);
   const day = '2026-03-20';
   const account = await page.request.post('/api/ledger/accounts', { headers, data: {
     name: 'Pay ' + suffix, kind: 'CASH', openingDate: day, openingEuro: '0.00', source: 'Synthetic account',
