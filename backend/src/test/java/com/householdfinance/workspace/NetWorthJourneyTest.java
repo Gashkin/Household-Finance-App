@@ -130,7 +130,25 @@ class NetWorthJourneyTest {
     byte[] envelope=backup.exportBackup(password);
     var archive=json.readValue(BackupCrypto.decrypt(envelope,password),WorkspaceBackupService.Archive.class);
     var old=new WorkspaceBackupService.Archive(11,archive.createdAt(),LegacyArchiveFixture.tables(archive,11));
-    reset();backup.restore(envelope,password,confirm);
+    var invalid = new LinkedHashMap<>(archive.tables());
+    // Both sides of the FK agree, but a UUID route would normalize the uppercase key.
+    for (String table : WorkspaceBackupService.WEALTH_TABLES) {
+      var data = invalid.get(table);
+      int index = data.columns().indexOf(table.equals("WEALTH_HOLDINGS") ? "ID" : "HOLDING_ID");
+      var rows = data.rows().stream().map(row -> {
+        List<String> copy = new ArrayList<>(row);
+        copy.set(index, "ABBA0000-0000-0000-0000-000000000001");
+        return copy;
+      }).toList();
+      invalid.put(table, new WorkspaceBackupService.TableData(data.columns(), rows));
+    }
+    var malformed = new WorkspaceBackupService.Archive(12,archive.createdAt(),invalid);
+    byte[] bad = BackupCrypto.encrypt(json.writeValueAsBytes(malformed),password);
+    reset();
+    assertThrows(IllegalArgumentException.class, () -> backup.restore(bad,password,confirm));
+    assertEquals(0L, backup.counts().get("WEALTH_HOLDINGS"));
+    assertEquals(0L, backup.counts().get("WEALTH_VALUATIONS"));
+    backup.restore(envelope,password,confirm);
     assertEquals(history,wealth.history(item));assertEquals(report,wealth.report(from,to,Scope.VISIBLE));
     reset();backup.restore(BackupCrypto.encrypt(json.writeValueAsBytes(old),password),password,confirm);
     assertTrue(wealth.report(from,to,Scope.VISIBLE).rows().isEmpty());

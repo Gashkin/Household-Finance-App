@@ -78,6 +78,7 @@ public class NetWorthService {
   @Transactional
   public void create(String id, Create input) {
     AccessContext.requireEdit();
+    requireCanonicalId(id);
     require(input != null && input.kind() != null && input.name() != null && !input.name().isBlank()
         && input.name().strip().length() <= 100, "Choose a holding type and a name up to 100 characters");
     String slip = input.slipId();
@@ -196,7 +197,17 @@ public class NetWorthService {
     return new Total(assets, liabilities, Math.subtractExact(assets, liabilities));
   }
 
+  private static void requireCanonicalId(String id) {
+    try {
+      if (UUID.fromString(id).toString().equals(id)) return;
+    } catch (IllegalArgumentException ignored) {
+      // Invalid text and noncanonical UUIDs both make a holding unreachable from its API.
+    }
+    throw new IllegalArgumentException("Holding ID must be a canonical UUID");
+  }
+
   public static void validateRestored(JdbcTemplate db) {
+    db.queryForList("select id from wealth_holdings", String.class).forEach(NetWorthService::requireCanonicalId);
     int invalid = db.queryForObject("""
         select count(*) from wealth_holdings h where not exists
         (select 1 from wealth_valuations v where v.holding_id=h.id and v.revision=1)

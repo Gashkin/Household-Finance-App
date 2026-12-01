@@ -45,3 +45,41 @@ test('value, correct, share and withdraw a holding from historical exports', asy
   await expect(row).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
+
+test('recover a committed create after a lost response and add a distinct holding', async ({page},info) => {
+  const name = 'Recovery fixture ' + info.project.name + Date.now();
+  await page.goto('/');
+  await openWorkspace(page,'Net worth');
+  await page.getByLabel('Holding name').fill(name + ' A');
+  await page.getByLabel('Value (€)', {exact:true}).fill('10.01');
+  await page.getByLabel('Valuation source').fill('Synthetic first value');
+  await page.route('**/api/net-worth/holdings/*',async route => {
+    const saved = await route.fetch();
+    expect(saved.status()).toBe(204);
+    await route.abort('failed');
+  },{times:1});
+  await page.getByRole('button',{name:'Create private holding'}).click();
+  await page.getByRole('button',{name:'Refresh saved records'}).click();
+  await expect(page.getByText('Recovered the saved holding.',{exact:false})).toBeVisible();
+  const picker = page.getByRole('combobox',{name:'Holding',exact:true});
+  await expect(picker.locator('option:checked')).toHaveText(name + ' A');
+  await picker.selectOption('');
+  await page.getByLabel('Holding name').fill(name + ' B');
+  await page.getByLabel('Value (€)',{exact:true}).fill('20.02');
+  await page.getByLabel('Valuation source').fill('Synthetic second value');
+  await page.getByRole('button',{name:'Create private holding'}).click();
+  await expect(picker.locator('option:checked')).toHaveText(name + ' B');
+  const editor = await (await page.request.get('/api/net-worth/editor')).json();
+  const owned = editor.holdings.filter((h:{name:string}) => h.name.startsWith(name));
+  expect(owned).toHaveLength(2);
+  for (const h of owned) {
+    const history=await (await page.request.get('/api/net-worth/holdings/'+h.id+'/history')).json();
+    expect(history).toHaveLength(1);
+    expect(history[0].amountMinor).toEqual(h.name.endsWith(' A') ? 1001 : 2002);
+  }
+  const query = new URLSearchParams({from:await page.getByLabel('Starting date').inputValue(),
+    to:await page.getByLabel('Ending date').inputValue(),scope:'VISIBLE'});
+  const report=await (await page.request.get('/api/net-worth/export?'+query)).json();
+  const amounts=report.rows.filter((r:{name:string})=>r.name.startsWith(name)).map((r:{end:{signedMinor:number}})=>r.end.signedMinor);
+  expect(amounts.sort((a:number,b:number)=>a-b)).toEqual([1001,2002]);
+});

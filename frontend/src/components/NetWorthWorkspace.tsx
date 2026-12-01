@@ -74,6 +74,23 @@ function HoldingEditor({refresh}:{refresh:()=>void}) {
     } catch (e) {setError((e as Error).message);}
     finally {setBusy(false);}
   }
+  async function refreshSaved() {
+    setBusy(true);
+    try {
+      const current = await netWorth<Editor>('/editor');
+      setData(current);
+      // The PUT may have committed even if the browser never received its response.
+      if (current.holdings.some(holding => holding.id === createId)) {
+        select(createId);
+        setCreateId(crypto.randomUUID());
+        setNotice('Recovered the saved holding. Choose Add an external holding to enter another.');
+      }
+      setError('');
+      setReload(n=>n+1);
+      refresh();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -89,7 +106,7 @@ function HoldingEditor({refresh}:{refresh:()=>void}) {
   return <section className="report-panel" aria-label="Manage external holdings">
     <h3>External holdings</h3>
     <p>Add only holdings outside your ledger. Savings goals, debt statements and payslip contributions already refer to other balances.</p>
-    {error && <div role="alert">{error} <button type="button" onClick={()=>{setError('');setReload(n=>n+1);refresh();}}>Refresh saved records</button></div>}
+    {error && <div role="alert">{error} <button type="button" disabled={busy} onClick={()=>void refreshSaved()}>Refresh saved records</button></div>}
     {notice && <p role="status">{notice}</p>}
     {data && <fieldset disabled={busy}><legend>Manage valuations</legend>
       <label>Holding<select aria-label="Holding" value={selected} onChange={e=>{select(e.target.value);setError('');setNotice('');}}>
