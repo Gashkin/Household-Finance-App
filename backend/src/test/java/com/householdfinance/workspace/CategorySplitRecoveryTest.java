@@ -68,7 +68,7 @@ class CategorySplitRecoveryTest {
       assertRestored(app,account,purchaseId,refundId,periodId,groceryId);
       current = backup.exportBackup(PASSPHRASE);
       var saved = archive(json,current);
-      assertEquals(10,saved.version());
+      assertEquals(11,saved.version());
       var tables = new LinkedHashMap<>(saved.tables());
       var entries = tables.get("LEDGER_ENTRIES");
       int id = entries.columns().indexOf("ID"), allocations = entries.columns().indexOf("ALLOCATIONS");
@@ -78,7 +78,7 @@ class CategorySplitRecoveryTest {
         return (List<String>) copy;
       }).toList();
       tables.put("LEDGER_ENTRIES",new WorkspaceBackupService.TableData(entries.columns(),rows));
-      invalid = encrypt(json,new WorkspaceBackupService.Archive(10,saved.createdAt(),tables));
+      invalid = encrypt(json,new WorkspaceBackupService.Archive(saved.version(),saved.createdAt(),tables));
     }
     try (var app = start("source")) {
       assertRestored(app,account,purchaseId,refundId,periodId,groceryId);

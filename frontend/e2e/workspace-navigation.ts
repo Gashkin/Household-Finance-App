@@ -8,6 +8,7 @@ const modules = {
   'Plan ahead': 'Planning',
   'Budgets & allocations': 'Planning',
   'Goals & irregular costs': 'Planning',
+  'Pay & pension': 'Planning',
   'Financial plans': 'Planning',
   'Contracts & subscriptions': 'Planning',
   'Cards, loans & mortgages': 'Debt',
