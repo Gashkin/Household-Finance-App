@@ -19,6 +19,7 @@ import MemberWorkspace from './components/MemberWorkspace';
 import MigraterWorkspace from './components/MigraterWorkspace';
 import MoneyPositionWorkspace from './components/MoneyPositionWorkspace';
 import PermittedPosition from './components/PermittedPosition';
+import PayrollWorkspace from './components/PayrollWorkspace';
 import PlanAheadWorkspace from './components/PlanAheadWorkspace';
 import PlannerWorkspace from './components/PlannerWorkspace';
 import ReportsWorkspace from './components/ReportsWorkspace';
@@ -136,6 +137,7 @@ function App() {
       case 'member': return <MemberWorkspace />;
       case 'review': return <ActivityReviewWorkspace />;
       case 'forecast': return <PlanAheadWorkspace />;
+      case 'payroll': return <PayrollWorkspace openPlan={id => openItem('plans', id)} />;
       case 'budget': return <BudgetWorkspace />;
       case 'goals': return <GoalsWorkspace openBills={() => openItem('forecast')} />;
       case 'contracts': return <ContractsWorkspace inbox={inbox} refreshInbox={refreshInbox} />;
