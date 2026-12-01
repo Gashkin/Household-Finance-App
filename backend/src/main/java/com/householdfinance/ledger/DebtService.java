@@ -193,6 +193,10 @@ public class DebtService {
         .toString();
   }
 
+  void addAccountReferences(Map<String,List<String>> links) {
+    for (var debt : read().debts()) links.computeIfAbsent(debt.terms().accountId(), key -> new ArrayList<>()).add("Debt: " + debt.terms().name());
+  }
+
   private State read() {
     AccessContext.requireRead();
     var r = records.findById(stateId()).orElse(null);

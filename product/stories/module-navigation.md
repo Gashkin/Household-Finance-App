@@ -5,6 +5,7 @@ Sign in to the local Finance App and choose a module, then a page. Opening the a
 | Module | Pages | Page access |
 | --- | --- | --- |
 | Overview | Money position | Reader or Editor. Readers see the shared-only position. Editors use the full ledger workspace within their own and shared account scope. |
+| Overview | Net worth | Readers and editors can compare and export permitted balances. Editors manage their own holdings. |
 | Activity | Spending & purchases, Review & reconcile | Reader or Editor for spending and purchases. Editor for the review workspace. |
 | Planning | Plan ahead, Budgets & allocations, Goals & irregular costs, Financial plans, Pay & pension | Editor |
 | Debt | Cards, loans & mortgages, Debt decision | Editor |

@@ -19,6 +19,7 @@ import MemberWorkspace from './components/MemberWorkspace';
 import MigraterWorkspace from './components/MigraterWorkspace';
 import MoneyPositionWorkspace from './components/MoneyPositionWorkspace';
 import PermittedPosition from './components/PermittedPosition';
+import NetWorthWorkspace from './components/NetWorthWorkspace';
 import PayrollWorkspace from './components/PayrollWorkspace';
 import PlanAheadWorkspace from './components/PlanAheadWorkspace';
 import PlannerWorkspace from './components/PlannerWorkspace';
@@ -133,6 +134,7 @@ function App() {
         return identity?.canEdit
           ? <MoneyPositionWorkspace openDecision={() => openItem('decision')} />
           : <PermittedPosition />;
+      case 'net-worth': return <NetWorthWorkspace />;
       case 'reports': return <ReportsWorkspace />;
       case 'member': return <MemberWorkspace />;
       case 'review': return <ActivityReviewWorkspace />;

@@ -1,0 +1,13 @@
+{
+  "work_id": "GBD-25",
+  "page_id": "41ad3419-fef0-81e7-ad0e-d9b9e0eab9f3",
+  "branch": "story/25-delivery",
+  "artifacts": [
+    {"path":"backend/src/main/java/com/householdfinance/ledger/NetWorthService.java","contains":["firstRecordedMinor","validateRestored"]},
+    {"path":"backend/src/main/resources/db/migration/V9__net_worth.sql","contains":["wealth_valuations"]},
+    {"path":"frontend/src/components/NetWorthWorkspace.tsx","contains":["Recorded net worth","Download comparison"]},
+    {"path":"backend/src/test/java/com/householdfinance/workspace/NetWorthJourneyTest.java","contains":["sharedExportsHideSourcesAndRevocationRemovesHistoricalTotals"]},
+    {"path":"frontend/e2e/net-worth.spec.ts","contains":["historical exports"]},
+    {"path":"product/stories/net-worth.md","contains":["First recorded"]}
+  ]
+}
