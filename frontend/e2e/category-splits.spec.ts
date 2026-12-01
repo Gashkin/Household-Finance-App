@@ -76,8 +76,8 @@ test('split a reconciled purchase and trace a later allocated refund to its bank
   await add(1, 'refund-ref', refund, refundDate, '10.05');
   await page.getByRole('button', { name: 'Refresh review' }).click();
   await page.getByRole('button', { name: 'Review ' + refund, exact: true }).click();
-  await page.getByLabel('Relationship', { exact: true }).selectOption('REFUND');
-  const counterpart = page.getByLabel('Counterpart / original debit');
+  await page.getByRole('combobox', { name: 'Relationship', exact: true }).selectOption('REFUND');
+  const counterpart = page.getByRole('combobox', { name: 'Counterpart / original debit', exact: true });
   const option = counterpart.locator('option').filter({ hasText: purchase });
   await counterpart.selectOption(await option.getAttribute('value') ?? '');
   const credit = page.getByRole('group', { name: 'Refund or reversal allocations' });
@@ -101,7 +101,7 @@ test('split a reconciled purchase and trace a later allocated refund to its bank
   await page.getByRole('button', { name: 'Run report' }).click();
   const sources = page.getByRole('table', { name: 'Source transactions' });
   await expect(sources.getByRole('row').filter({ hasText: purchase })).toHaveCount(1);
-  await expect(sources.getByRole('row').filter({ hasText: refund })).toContainText('Split household · -€10.05');
+  await expect(sources.getByRole('row').filter({ hasText: refund })).toContainText('Split household · -10.05 EUR');
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Allocations CSV' }).click();
   const allocationFile = await pending;
