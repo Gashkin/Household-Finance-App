@@ -32,7 +32,7 @@ class MemberJourneyTest {
   Cookie owner,reader;String today;String account;
   @BeforeEach void reset()throws Exception{
     clock.time=clock.time.plusSeconds(61);
-    sessions.revokeAll();for(String t:List.of("MEMBER_RECORDS","CASH_POSITION_LINES","CASH_POSITION_SNAPSHOTS","LEDGER_AUDIT","LEDGER_ENTRIES","LEDGER_ACCOUNTS","FORECAST_PLANS","DECISION_PLANS","ACCESS_AUDIT","HOUSEHOLD_USERS"))jdbc.update("DELETE FROM "+t);
+    sessions.revokeAll();for(String t:List.of("MEMBER_RECORDS","LEDGER_REVIEW_RECORDS","CASH_POSITION_LINES","CASH_POSITION_SNAPSHOTS","LEDGER_AUDIT","LEDGER_ENTRIES","LEDGER_ACCOUNTS","FORECAST_PLANS","DECISION_PLANS","ACCESS_AUDIT","HOUSEHOLD_USERS"))jdbc.update("DELETE FROM "+t);
     today=LocalDate.now(ZoneId.of("Europe/Dublin")).toString();owner=login("owner",PASSWORD);reader=enrol("member","READER");
   }
   MockHttpServletRequestBuilder request(String method,String path,Cookie cookie,Object body)throws Exception{
@@ -142,6 +142,60 @@ class MemberJourneyTest {
     call("PUT","/api/member/purchases/"+id,reader,Map.of("revision",3,"action","MATCH","accountId",account,"entryId",entry),200);
     assertEquals(2000,call("GET","/api/member/report",reader,null,200).path("purchaseReservationsMinor").asLong());
   }
+  @Test void categorySplitPreservesPublishedForecastAndMemberMatchWithoutSharingCategories() throws Exception {
+    var a = createAccount("Synthetic split shared account","1000.00",true);
+    account = a.path("id").asText();
+    reader = login("member",MEMBER);
+    var purchase = newPurchase(reader,"100.00",false);
+    String purchaseId = purchase.path("id").asText();
+    call("PUT","/api/member/purchases/"+purchaseId,reader,Map.of("revision",1,"action","BOUGHT"),200);
+    call("POST","/api/ledger/accounts/"+account+"/activity",owner,Map.of(
+        "revision",a.path("revision").asLong(),"row",Map.of("reference","mixed-receipt","date",today,
+            "description","Synthetic mixed receipt","amountEuro","-100.00","status","BOOKED","kind","ACTIVITY"),
+        "source","Synthetic statement","acknowledgedOverlap",true),200);
+    String activityUrl = "/api/ledger/accounts/"+account+"/activity";
+    String sourceId = call("GET",activityUrl,owner,null,200).get(0).path("id").asText();
+    call("PUT","/api/member/purchases/"+purchaseId,reader,
+        Map.of("revision",2,"action","MATCH","accountId",account,"entryId",sourceId),200);
+    reconcile("900.00");
+    saveForecastAndPublish();
+    var accountBefore = currentAccount();
+    var reportBefore = call("GET","/api/member/report",reader,null,200);
+    var categoryUrl = "/api/ledger/review/categories";
+    var aCategory = call("POST",categoryUrl,owner,Map.of("name","Synthetic private grocery category",
+        "retired",false,"budgetEuro","0","reason","Synthetic"),200).path("id").asText();
+    var bCategory = call("POST",categoryUrl,owner,Map.of("name","Synthetic private household category",
+        "retired",false,"budgetEuro","0","reason","Synthetic"),200).path("id").asText();
+    String splitUrl = "/api/ledger/review/activity/"+sourceId+"/split";
+    var split = Map.of("revision",accountBefore.path("revision").asLong(),"allocationRevision",0,
+        "allocations",List.of(Map.of("categoryId",aCategory,"amountEuro","65.01"),
+            Map.of("categoryId",bCategory,"amountEuro","34.99")),"reason","Synthetic mixed receipt");
+    mvc.perform(request("GET",splitUrl,null,null)).andExpect(status().isUnauthorized());
+    mvc.perform(request("PUT",splitUrl,reader,split)).andExpect(status().isForbidden());
+    call("PUT",splitUrl,owner,split,200);
+    call("PUT",splitUrl,owner,split,400);
+
+    var reportAfter = call("GET","/api/member/report",reader,null,200);
+    assertEquals("REVIEWED",reportAfter.path("evidenceState").asText());
+    assertEquals(reportBefore.path("token"),reportAfter.path("token"));
+    assertEquals(reportBefore.path("spendingRoomMinor"),reportAfter.path("spendingRoomMinor"));
+    assertEquals(accountBefore,currentAccount());
+    var planned = call("GET","/api/member",reader,null,200).path("purchases").get(0);
+    assertTrue(planned.path("matchValid").asBoolean());
+    assertEquals(10000L,planned.path("actualMinor").asLong());
+    var sharedActivity = call("GET",activityUrl,reader,null,200);
+    assertEquals(1,sharedActivity.size());
+    assertEquals(-10000L,sharedActivity.get(0).path("amountMinor").asLong());
+    assertTrue(sharedActivity.get(0).path("allocations").isEmpty());
+    assertFalse(call("GET","/api/member/export",reader,null,200).toString().contains(aCategory));
+    var reports = "/api/reports?scope=SHARED&kind=CUSTOM&from="+today+"&to="+today;
+    var preview = call("GET",reports,reader,null,200);
+    assertFalse(preview.toString().contains("Synthetic private grocery category"));
+    assertEquals(10000L,preview.path("report").path("actuals").path("spentMinor").asLong());
+    call("GET",reports.replace("/api/reports?","/api/reports/download?")+"&dataset=ALLOCATIONS&fingerprint="
+        +preview.path("fingerprint").asText(),reader,null,422);
+  }
+
   @Test void relatedTransfersCannotRemainMatchedAsMemberPurchases()throws Exception{
     seed();var p=newPurchase(reader,"10.00",false);String id=p.path("id").asText();call("PUT","/api/member/purchases/"+id,reader,Map.of("revision",1,"action","BOUGHT"),200);reopen();
     call("POST","/api/ledger/accounts/"+account+"/activity",owner,Map.of("revision",currentAccount().path("revision").asLong(),"row",Map.of("reference","related-payment","date",today,"description","Synthetic related debit","amountEuro","-10.00","status","BOOKED","kind","ACTIVITY"),"source","Synthetic source","acknowledgedOverlap",true),200);

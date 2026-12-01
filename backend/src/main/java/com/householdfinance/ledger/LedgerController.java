@@ -49,6 +49,16 @@ public class LedgerController {
   @PutMapping("/review/rules/{id}") public Object rule(@PathVariable("id")String id,HttpServletRequest r)throws IOException{return review.approveRule(id,body(r,ActivityReviewService.RuleApproval.class));}
   @GetMapping("/review/queue") public Object queue(@RequestParam(value="account",required=false)String account,@RequestParam("from")String from,@RequestParam("to")String to,@RequestParam(value="issue",required=false)String issue,@RequestParam(value="risk",required=false)String risk){return review.queue(account,LocalDate.parse(from),LocalDate.parse(to),issue,risk);}
   @PutMapping("/review/activity/{id}") public Object classify(@PathVariable("id")String id,HttpServletRequest r)throws IOException{review.classify(id,body(r,ActivityReviewService.Classification.class));return Map.of("saved",true);}
+  @GetMapping("/review/activity/{id}/split")
+  public Object splitDetails(@PathVariable("id") String id) {
+    return review.splitDetails(id);
+  }
+
+  @PutMapping("/review/activity/{id}/split")
+  public Object split(@PathVariable("id") String id,HttpServletRequest request) throws IOException {
+    return review.split(id,body(request,ActivityReviewService.SplitChange.class));
+  }
+
   @PostMapping("/review/activity/{id}/link") public Object link(@PathVariable("id")String id,HttpServletRequest r)throws IOException{review.link(id,body(r,ActivityReviewService.Link.class));return Map.of("saved",true);}
   @PostMapping("/review/activity/{id}/unlink") public Object unlink(@PathVariable("id")String id,HttpServletRequest r)throws IOException{review.unlink(id,body(r,ActivityReviewService.Link.class));return Map.of("saved",true);}
   @PostMapping("/accounts/{id}/reopen") public Object reopen(@PathVariable("id")String id,HttpServletRequest r)throws IOException{review.reopen(id,body(r,ActivityReviewService.Reopen.class));return Map.of("saved",true);}

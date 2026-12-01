@@ -13,6 +13,8 @@ public interface LedgerEntryRepository
   List<LedgerEntry> findByAccountIdInAndDateBetweenAndStatusNotOrderByDateAscIdAsc(
       Collection<String> accountIds, LocalDate from, LocalDate to, String excludedStatus, Pageable page);
 
+  List<LedgerEntry> findByLinkedEntryIdAndAccountIdOrderByDateAscIdAsc(String linkedEntryId, String accountId);
+
   List<LedgerEntry> findByIdInAndAccountIdIn(Collection<String> ids, Collection<String> accountIds);
 
   java.util.Optional<LedgerEntry> findByAccountIdAndReference(String accountId, String reference);

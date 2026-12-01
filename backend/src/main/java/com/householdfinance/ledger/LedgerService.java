@@ -644,6 +644,7 @@ public class LedgerService {
     check(!e.kind.equals("ADJUSTMENT"), "Correct adjustments with a new sourced reconciliation");
     check(e.linkedEntryId == null && entries.findAll().stream().noneMatch(other -> e.id.equals(other.linkedEntryId)),
         "Unlink related activity with a reason before correcting its facts");
+    check(e.allocations.isEmpty(), "Clear the category split before changing bank activity");
     unprotected(a, e.date);
     Row r = normalize(input.row(), a, true);
     unprotected(a, r.date());

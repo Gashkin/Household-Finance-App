@@ -1,0 +1,15 @@
+{
+  "work_id": "GBD-44",
+  "page_id": "428d3419-fef0-8182-b84a-e84f97a1375d",
+  "branch": "story/44-delivery",
+  "artifacts": [
+    {"path":"backend/src/main/java/com/householdfinance/ledger/ActivityReviewService.java","contains":["SplitDetails","CATEGORY_SPLIT","reserveRefund"]},
+    {"path":"backend/src/main/java/com/householdfinance/ledger/CategoryAllocations.java","contains":["class CategoryAllocations","validateRecovered"]},
+    {"path":"backend/src/main/resources/db/migration/V7__category_allocations.sql","contains":["allocation_revision"]},
+    {"path":"frontend/src/components/ActivitySplitEditor.tsx","contains":["Confirm and save split","Refund or reversal allocations"]},
+    {"path":"backend/src/test/java/com/householdfinance/ledger/CategorySplitTest.java","contains":["splitAndLaterCreditsKeepSourceIdentityAndUseSeparateBudgetPeriods"]},
+    {"path":"backend/src/test/java/com/householdfinance/workspace/CategorySplitRecoveryTest.java","contains":["splitAndRefundSurviveFileRestartAndEncryptedRecoveryWhileLegacyRemainsUnsplit"]},
+    {"path":"frontend/e2e/category-splits.spec.ts","contains":["trace a later allocated refund to its bank line"]},
+    {"path":"product/stories/category-splits.md","contains":["Review & reconcile","Allocations CSV"]}
+  ]
+}

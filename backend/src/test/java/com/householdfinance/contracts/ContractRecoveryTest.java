@@ -93,7 +93,7 @@ class ContractRecoveryTest {
     try(var app=start("analysis-legacy")) {
       var json=app.getBean(ObjectMapper.class);
       var archive=json.readValue(BackupCrypto.decrypt(encrypted,PASSPHRASE),WorkspaceBackupService.Archive.class);
-      var tables=new LinkedHashMap<>(archive.tables()); var contracts=tables.get("HOUSEHOLD_CONTRACTS");
+      var tables=new LinkedHashMap<>(com.householdfinance.workspace.LegacyArchiveFixture.tables(archive,9)); var contracts=tables.get("HOUSEHOLD_CONTRACTS");
       var rows=new java.util.ArrayList<java.util.List<String>>();
       for(var row:contracts.rows()) {
         var copy=new java.util.ArrayList<>(row);int payload=contracts.columns().indexOf("PAYLOAD");
@@ -148,16 +148,10 @@ class ContractRecoveryTest {
       currentBackup = backup.exportBackup(PASSPHRASE);
       var json = app.getBean(ObjectMapper.class);
       var parsed = json.readValue(BackupCrypto.decrypt(currentBackup, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(9, parsed.version());
-      var v8 = new LinkedHashMap<>(parsed.tables());
-      v8.remove("REVIEW_EMAIL_PREFERENCES");
-      v8.remove("REVIEW_EMAIL_DELIVERIES");
+      assertEquals(10, parsed.version());
+      var v8 = com.householdfinance.workspace.LegacyArchiveFixture.tables(parsed,8);
       versionEightBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(8, parsed.createdAt(), v8)), PASSPHRASE);
-      var legacy = new LinkedHashMap<>(parsed.tables());
-      legacy.remove("HOUSEHOLD_CONTRACTS");
-      legacy.remove("CONTRACT_REVIEW_ALERTS");
-      legacy.remove("REVIEW_EMAIL_PREFERENCES");
-      legacy.remove("REVIEW_EMAIL_DELIVERIES");
+      var legacy = com.householdfinance.workspace.LegacyArchiveFixture.tables(parsed,7);
       legacyBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(7, parsed.createdAt(), legacy)), PASSPHRASE);
     }
 
