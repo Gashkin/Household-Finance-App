@@ -4,6 +4,9 @@ import { unlockFixture } from './workspace-helper';
 import { openWorkspace } from './workspace-navigation';
 
 test.beforeEach(unlockFixture);
+test.afterEach(async ({ page }) => {
+  await page.request.post('/api/workspace/lock', { headers: { 'X-Workspace-Request': '1' } });
+});
 test('value, correct, share and withdraw a holding from historical exports', async ({page},info) => {
   const name = 'Fixture property ' + info.project.name + Date.now();
   await page.goto('/');
