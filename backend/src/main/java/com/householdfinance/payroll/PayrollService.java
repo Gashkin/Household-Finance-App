@@ -24,17 +24,19 @@ public class PayrollService {
       return netMinor - (regularMinor + bonusMinor + reimbursementMinor - deductionsMinor - employeeMinor);
     }
     void validate() {
-      var values = Arrays.asList(regularMinor, bonusMinor, reimbursementMinor, deductionsMinor,
-          employeeMinor, employerMinor, netMinor, bikMinor);
-      require(values.stream().anyMatch(Objects::nonNull), "Enter at least one reviewed amount");
+      var values = Arrays.asList(regularMinor, bonusMinor, reimbursementMinor, employeeMinor, employerMinor,
+          netMinor, bikMinor);
+      require(deductionsMinor != null || values.stream().anyMatch(Objects::nonNull), "Enter at least one reviewed amount");
       require(values.stream().filter(Objects::nonNull).allMatch(v -> v >= 0 && v <= 100_000_000_000L),
-          "Enter non-negative EUR amounts up to one billion euros per field");
+          "Enter non-negative EUR amounts up to one billion euros per field, except other deductions");
+      require(deductionsMinor == null || (deductionsMinor >= -100_000_000_000L && deductionsMinor <= 100_000_000_000L),
+          "Other deductions must be within one billion euros of zero");
     }
   }
 
   public record Save(String id, Long revision, String job, String frequency, String reference,
       LocalDate date, Boolean regularRun, String layout, Amounts amounts, String receiptId,
-      String originalBase64, String originalType) {}
+      String originalBase64, String originalType, Receipt expectedReceipt, Boolean confirmReceiptChange) {}
   public record Receipt(String id, LocalDate date, String description, long amountMinor) {}
   public record Baseline(String job, String frequency, long regularMinor, String slipId,
       LocalDate date, Instant approvedAt) {}
@@ -188,13 +190,15 @@ public class PayrollService {
       validateOriginal(input.originalType(), input.originalBase64());
 
     boolean creating = input.id() == null;
+    Slip existing = null;
     String id;
     if (creating) {
       require(input.revision() == null, "New payslips have no previous revision");
       id = UUID.randomUUID().toString();
     } else {
       id = input.id();
-      revision(slip(id), input.revision());
+      existing = slip(id);
+      revision(existing, input.revision());
     }
     require(db.queryForObject("""
         select count(*) from payroll_slips where owner_id=? and job=? and pay_date=? and reference=? and id<>?
@@ -203,9 +207,24 @@ public class PayrollService {
     Receipt receipt = null;
     if (input.receiptId() != null) {
       receipt = db.query(RECEIPTS + " and e.id=?", PayrollService::receipt, owner, input.receiptId()).stream()
-          .findFirst().orElseThrow(() -> new IllegalArgumentException("Choose an eligible incoming line from your own cash account"));
+          .findFirst().orElse(null);
+      if (receipt == null || !receipt.equals(input.expectedReceipt()))
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "The reviewed bank line changed or is unavailable. Reload and review your selection");
+
       require(db.queryForObject("select count(*) from payroll_slips where receipt_id=? and id<>?",
           Integer.class, receipt.id(), id) == 0, "This bank receipt is already linked to a different payslip");
+      // An unrelated payslip correction can keep its link without accepting a bank correction.
+      if (existing != null && receipt.id().equals(existing.receiptId()) && "CHANGED".equals(existing.bankState())
+          && !Boolean.TRUE.equals(input.confirmReceiptChange())) {
+        receipt = db.queryForObject("""
+            select receipt_id as id,observed_date as activity_date,
+              observed_description as description,observed_minor as amount_minor
+            from payroll_slips where owner_id=? and id=?
+            """, PayrollService::receipt, owner, id);
+      }
+    } else {
+      require(input.expectedReceipt() == null, "Remove the bank evidence when unlinking the receipt");
     }
     var params = new ArrayList<Object>(Arrays.asList(job, input.frequency(), reference, input.date(), input.regularRun(),
         layout, amount.regularMinor(), amount.bonusMinor(), amount.reimbursementMinor(), amount.deductionsMinor(),

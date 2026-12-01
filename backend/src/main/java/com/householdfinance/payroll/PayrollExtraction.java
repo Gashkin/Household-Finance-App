@@ -28,7 +28,7 @@ public class PayrollExtraction {
   private static final Pattern LABEL = Pattern.compile("[\\p{L}][\\p{L} &/'()\\-]{0,63}");
   private static final Pattern AMOUNT = Pattern.compile(
       "(?i)(?:EUR\\s*|€\\s*)?((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,10})\\.[0-9]{2})(?:\\s*EUR)?");
-  private static final Pattern YTD = Pattern.compile("(?i)\\b(y\\.?t\\.?d\\.?|year[ -]to[ -]date|cumulative)\\b");
+  private static final Pattern YTD = Pattern.compile("(?i)\\b(y[\\s.]*t[\\s.]*d|(?:year[\\s-]+)?to[\\s-]+date|cumulative)\\b");
   private static final Candidate MISSING = new Candidate(null,null,false);
   private final JdbcTemplate db;
   private final PayrollExtractionTools local;
@@ -114,7 +114,30 @@ public class PayrollExtraction {
       layout(layout).labels().forEach((field, label) -> aliases.put(label,field));
     }
     var result = local.read(doc,type);
-    return parse(result.text(), aliases, result.notice());
+    Preview first = parse(result.text(),aliases,result.notice());
+    if (!"application/pdf".equals(type)) return first;
+    // A scanner may leave only a footer or one digital summary line above
+    // a raster pay table. Inspect the visible page when the text layer is thin.
+    long recognised = first.fields().values().stream().filter(field -> field.minor() != null).count();
+    if (recognised >= 2 || Thread.currentThread().isInterrupted()) return first;
+    var scan = local.scanFirstPage(doc);
+    if (scan.text().isBlank()) return new Preview(first.lines(),first.fields(),first.notice() + " " + scan.notice());
+    return parse(mergeLayers(result.text(),scan.text()),aliases,scan.notice());
+  }
+
+  // Keep the larger occurrence count for each identical line across the two
+  // layers. Distinct representations of the same field remain for manual review.
+  static String mergeLayers(String text,String scan) {
+    var counts = new HashMap<String,Integer>();
+    text.lines().forEach(line -> counts.merge(normalize(line),1,Integer::sum));
+    var all = new StringBuilder(text);
+    scan.lines().forEach(line -> {
+      String key = normalize(line);
+      int copies = counts.getOrDefault(key,0);
+      if (copies == 0) all.append('\n').append(line);
+      else counts.put(key,copies - 1);
+    });
+    return all.toString();
   }
 
   static Preview parse(String text, Map<String,String> aliases, String notice) {

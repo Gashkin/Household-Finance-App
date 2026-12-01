@@ -80,8 +80,11 @@ export default function PayrollWorkspace({ openPlan }: { openPlan: (id: string) 
         </div>
         {!workspace.slips.length && <p>No reviewed payslips yet. Add one manually or start with a local document.</p>}
       </>}
-      {editing && <PayrollEditor key={view + selected} slip={view === 'edit' ? slip : undefined}
-        run={run} workspace={workspace} tools={tools} cancel={() => show('list')}
+      {editing && <PayrollEditor key={view + selected + (slip?.revision ?? '')} slip={view === 'edit' ? slip : undefined}
+        run={run} workspace={workspace} tools={tools} reopen={async () => {
+          const latest = await refresh();
+          if (!latest.slips.some(s => s.id === selected)) { setSelected(latest.slips[0]?.id ?? ''); show('list'); }
+        }} cancel={() => show('list')}
         saved={async (job, date, reference) => {
           const data = await refresh();
           const item = data.slips.find(s => s.job === job && s.date === date && s.reference === reference);

@@ -8,6 +8,7 @@ import com.householdfinance.access.OwnerFixture;
 import com.householdfinance.ledger.LedgerService;
 import com.householdfinance.payroll.PayrollService.Amounts;
 import com.householdfinance.payroll.PayrollService.Save;
+import com.householdfinance.payroll.PayrollService.Receipt;
 import com.householdfinance.payroll.PayrollService.Slip;
 import java.time.LocalDate;
 import java.util.Base64;
@@ -40,7 +41,16 @@ class PayrollServiceTest {
   private Save input(Slip slip, String reference, String frequency, String layout, boolean regular,
       Amounts amounts, String receipt, LocalDate date) {
     return new Save(slip == null ? null : slip.id(), slip == null ? null : slip.revision(), "Synthetic payroll",
-        frequency, reference, date, regular, layout, amounts, receipt, null, null);
+        frequency, reference, date, regular, layout, amounts, receipt, null, null, reviewedReceipt(receipt), false);
+  }
+  private Receipt reviewedReceipt(String id) {
+    if (id == null) return null;
+    return payroll.workspace().receipts().stream().filter(r -> r.id().equals(id)).findFirst().orElse(null);
+  }
+  private Save confirm(Save save) {
+    return new Save(save.id(), save.revision(), save.job(), save.frequency(), save.reference(), save.date(),
+        save.regularRun(), save.layout(), save.amounts(), save.receiptId(), save.originalBase64(),
+        save.originalType(), save.expectedReceipt(), true);
   }
   private Slip by(String reference) {
     return payroll.workspace().slips().stream().filter(s -> s.reference().equals(reference)).findFirst().orElseThrow();
@@ -75,12 +85,21 @@ class PayrollServiceTest {
     assertEquals(0L, slip.varianceMinor());
     assertThrows(IllegalArgumentException.class, () -> payroll.save(input(null,"B","MONTHLY","B",true,PAY,pay,DATE)));
     assertThrows(IllegalArgumentException.class, () -> payroll.save(save));
+    var staleEdit = input(slip,"A","MONTHLY","Print A",true,PAY,pay,DATE);
     db.update("update ledger_entries set amount_minor=166001 where id=?",pay);
     assertEquals("CHANGED",payroll.slip(slip.id()).bankState());
     assertEquals(1L,payroll.slip(slip.id()).varianceMinor());
-    payroll.save(input(slip,"A","MONTHLY","Print A",true,PAY,pay,DATE));
+    var stale = assertThrows(ResponseStatusException.class, () -> payroll.save(confirm(staleEdit)));
+    assertEquals(409,stale.getStatusCode().value());
+    assertEquals(slip.revision(),by("A").revision());
+    payroll.save(input(slip,"A","MONTHLY","Different layout",true,PAY,pay,DATE));
+    assertEquals("CHANGED",by("A").bankState());
+    var confirmed = confirm(input(by("A"),"A","MONTHLY","Different layout",true,PAY,pay,DATE));
+    payroll.save(confirmed);
     assertEquals("VARIANCE",payroll.slip(slip.id()).bankState());
+    var beforeVoid = input(by("A"),"A","MONTHLY","Different layout",true,PAY,pay,DATE);
     db.update("update ledger_entries set status='VOID' where id=?",pay);
+    assertEquals(409,assertThrows(ResponseStatusException.class, () -> payroll.save(beforeVoid)).getStatusCode().value());
     assertEquals("INVALIDATED",payroll.slip(slip.id()).bankState());
     assertNull(payroll.slip(slip.id()).receipt());
     db.update("update ledger_entries set status='BOOKED',link_type='REFUND' where id=?",pay);
@@ -89,6 +108,30 @@ class PayrollServiceTest {
     String reverse = add(cash,"Reverse pay","-1660.01","ACTIVITY","BOOKED");
     db.update("update ledger_entries set link_type='REVERSAL',linked_entry_id=? where id=?",pay,reverse);
     assertEquals("INVALIDATED",payroll.slip(slip.id()).bankState());
+  }
+
+  @Test void taxRefundTiesToNetAndCorrectionsKeepTheOriginalLedgerReceipt() {
+    String cash = account("CASH"), pay = add(cash,"Tax refund in payroll","1050.00","ACTIVITY","BOOKED");
+    var before = ledger.position(DATE);
+    var initial = new Amounts(100_000L,0L,0L,0L,0L,0L,105_000L,0L);
+    var create = input(null,"Tax adjustment","MONTHLY","Print",true,initial,pay,DATE);
+    payroll.save(create);
+    var slip = by("Tax adjustment");
+    assertEquals(5000L,slip.arithmeticVarianceMinor());
+    var refund = new Amounts(100_000L,0L,0L,-5_000L,0L,0L,105_000L,0L);
+    payroll.save(input(slip,"Tax adjustment","MONTHLY","Print",true,refund,pay,DATE));
+    var corrected = by("Tax adjustment");
+    assertEquals(0L,corrected.arithmeticVarianceMinor());
+    assertEquals(-5000L,corrected.amounts().deductionsMinor());
+    assertEquals("MATCHED",corrected.bankState());
+    assertEquals(slip.receipt(),corrected.receipt());
+    assertEquals(before,ledger.position(DATE));
+    assertEquals(1,ledger.activity(cash).size());
+    PayrollService.validateRestored(db);
+    assertThrows(IllegalArgumentException.class,() ->
+        new Amounts(0L,-1L,null,null,null,null,null,null).validate());
+    assertThrows(IllegalArgumentException.class,() ->
+        new Amounts(null,null,null,Long.MIN_VALUE,null,null,null,null).validate());
   }
 
   @Test void approvalsFreezeLikePeriodGrossAndNeverTreatUnknownAsZeroOrBonusAsRaise() {
@@ -119,7 +162,7 @@ class PayrollServiceTest {
   @Test void originalOwnedAndOptInAndOtherUsersCannotInspectOrReplaceSlipOrSelectItsBankAccount() {
     String pay = add(account("CASH"),"Bank pay","1660.00","ACTIVITY","BOOKED");
     String doc = Base64.getEncoder().encodeToString("%PDF-1.4 synthetic bytes".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-    var input = new Save(null,null,"Synthetic payroll","MONTHLY","Jan",DATE,true,"Print",PAY,pay,doc,"application/pdf");
+    var input = new Save(null,null,"Synthetic payroll","MONTHLY","Jan",DATE,true,"Print",PAY,pay,doc,"application/pdf",reviewedReceipt(pay),false);
     payroll.save(input);
     var slip = by("Jan");
     assertTrue(slip.hasOriginal());
@@ -132,7 +175,7 @@ class PayrollServiceTest {
     assertThrows(ResponseStatusException.class,() -> payroll.original(slip.id()));
     assertThrows(ResponseStatusException.class,() -> payroll.deleteOriginal(slip.id(),1L));
     assertThrows(ResponseStatusException.class,() -> payroll.save(input(slip,"Jan","MONTHLY","Print",true,PAY,null,DATE)));
-    assertThrows(IllegalArgumentException.class,() -> payroll.save(input(null,"Jan","MONTHLY","Print",true,PAY,pay,DATE)));
+    assertThrows(ResponseStatusException.class,() -> payroll.save(input(null,"Jan","MONTHLY","Print",true,PAY,pay,DATE)));
     actor("owner","ADMIN");
     assertThrows(ResponseStatusException.class,payroll::workspace);
     actor("owner","READER");

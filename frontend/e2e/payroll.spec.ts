@@ -76,3 +76,67 @@ test('review a synthetic PDF and reopen its frozen pension comparison', async ({
   await expect(page.getByLabel('Evidence 1 summary', { exact: true })).toHaveValue(new RegExp(reference));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
+
+test('keep payslip corrections while reviewing a changed bank receipt', async ({ page }, info) => {
+  test.setTimeout(75_000);
+  const headers = { 'X-Workspace-Request': '1' };
+  const suffix = info.project.name + '-' + Date.now();
+  const day = '2026-03-20';
+  const account = await page.request.post('/api/ledger/accounts', { headers, data: {
+    name: 'Pay ' + suffix, kind: 'CASH', openingDate: day, openingEuro: '0.00', source: 'Synthetic account',
+  } });
+  expect(account.ok(), await account.text()).toBeTruthy();
+  const path = '/api/ledger/accounts/' + (await account.json()).id + '/activity';
+  const row = { reference: 'pay-' + suffix, description: 'First pay ' + suffix, date: day,
+    amountEuro: '105.00', status: 'BOOKED', kind: 'ACTIVITY' };
+  const add = await page.request.post(path, { headers, data: {
+    revision: 0, row, source: 'Synthetic payslip', acknowledgedOverlap: true,
+  } });
+  expect(add.ok(), await add.text()).toBeTruthy();
+  const entries = await (await page.request.get(path)).json();
+  const receiptId = entries.find((entry: { reference: string }) => entry.reference === row.reference).id;
+  const form = page.getByRole('button', { name: 'Save reviewed payslip' });
+
+  await page.goto('/');
+  await openWorkspace(page, 'Pay & pension');
+  await page.getByRole('button', { name: 'Add payslip' }).click();
+  await page.getByLabel('Job or pay source').fill('Pay source ' + suffix);
+  await page.getByLabel('Payslip reference').fill('Refund ' + suffix);
+  await page.getByLabel('Pay date', { exact: true }).fill(day);
+  await page.getByRole('combobox', { name: 'Pay frequency', exact: true }).selectOption('MONTHLY');
+  await page.getByRole('combobox', { name: 'Pay run', exact: true }).selectOption('REGULAR');
+  await page.getByLabel('Regular cash gross (€)', { exact: true }).fill('100');
+  await page.getByLabel('Other deductions (€)', { exact: true }).fill('-5');
+  await page.getByLabel('Net pay (€)', { exact: true }).fill('105');
+  await page.getByRole('combobox', { name: 'Bank receipt', exact: true }).selectOption(receiptId);
+  await form.click();
+  await expect(page.getByText('Received amount matches net pay')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Correct payslip or bank link' }).click();
+  await expect(page.getByLabel('Other deductions (€)', { exact: true })).toHaveValue('-5.00');
+  const reference = page.getByLabel('Payslip reference');
+  const edited = 'Corrected ' + suffix;
+  await reference.fill(edited);
+  const updatedDescription = 'Corrected bank line ' + suffix;
+  const correction = await page.request.put(path + '/' + receiptId, { headers, data: {
+    revision: 1, row: { ...row, description: updatedDescription, amountEuro: '106.00' },
+    reason: 'Correct synthetic statement',
+  } });
+  expect(correction.ok(), await correction.text()).toBeTruthy();
+
+  const conflict = page.waitForResponse(r => r.url().endsWith('/api/payroll/slips') && r.request().method() === 'POST');
+  await form.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(reference).toHaveValue(edited);
+  await page.getByRole('button', { name: 'Refresh bank evidence' }).click();
+  const reviewed = page.getByRole('checkbox', { name: 'I reviewed the changed receipt', exact: false });
+  await expect(reviewed).not.toBeChecked();
+  await expect(reviewed).toHaveAccessibleName(new RegExp(updatedDescription + '.*€106.00'));
+  await form.click();
+  await expect(page.getByText('Bank receipt changed since review')).toBeVisible();
+  await expect(page.getByRole('heading', { name: new RegExp(edited) })).toBeVisible();
+  await page.getByRole('button', { name: 'Correct payslip or bank link' }).click();
+  await reviewed.check();
+  await form.click();
+  await expect(page.getByText('Bank receipt differs from net pay')).toBeVisible();
+});

@@ -63,12 +63,7 @@ public class PayrollExtractionTools {
         if (pdfText == null) return new Text("","Local PDF tools unavailable. " + MANUAL);
         byte[] text = run(pdfText,List.of("-f","1","-l","1","-layout","-nopgbrk","-enc","UTF-8","-","-"),doc,MAX_TEXT);
         String extracted = new String(text,StandardCharsets.UTF_8);
-        if (!extracted.isBlank()) return new Text(extracted,"First PDF page only. Check each amount against the payslip.");
-        if (pdfImage == null || tesseract == null)
-          return new Text("","No text on the first PDF page. Local scan recognition unavailable. " + MANUAL);
-        byte[] image = run(pdfImage,List.of("-f","1","-l","1","-singlefile","-scale-to","2000","-gray","-png","-"),
-            doc,6 * MAX_FILE);
-        return recognise(image,"First scanned PDF page only.");
+        return new Text(extracted,"First PDF page only. Check each amount against the payslip.");
       }
       byte[] magic = switch (Objects.toString(type,"")) {
         case "image/png" -> new byte[]{(byte)137,80,78,71,13,10,26,10};
@@ -84,6 +79,21 @@ public class PayrollExtractionTools {
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return new Text("","Local extraction interrupted. " + MANUAL);
+    }
+  }
+
+  Text scanFirstPage(byte[] doc) {
+    if (pdfImage == null || tesseract == null)
+      return new Text("","Local scan recognition unavailable. " + MANUAL);
+    try {
+      byte[] image = run(pdfImage,List.of("-f","1","-l","1","-singlefile","-scale-to","2000","-gray","-png","-"),
+          doc,6 * MAX_FILE);
+      return recognise(image,"First scanned PDF page only.");
+    } catch (IOException | TimeoutException e) {
+      return new Text("","Local scan recognition could not read this page within its limits. " + MANUAL);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return new Text("","Local scan recognition interrupted. " + MANUAL);
     }
   }
 

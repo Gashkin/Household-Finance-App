@@ -65,7 +65,7 @@ class PayrollRecoveryTest {
         .put("date", "2026-03-20").put("regularRun", true).put("layout", "Synthetic layout")
         .put("originalType", "image/png").put("originalBase64", Base64.getEncoder().encodeToString(png.toByteArray()));
     input.set("amounts", json.valueToTree(Map.of("regularMinor", 200000, "employeeMinor", 10000,
-        "employerMinor", 15000, "netMinor", 150000, "deductionsMinor", 40000,
+        "employerMinor", 15000, "netMinor", 195000, "deductionsMinor", -5000,
         "bonusMinor", 0, "reimbursementMinor", 0, "bikMinor", 0)));
     call(post("/api/payroll/slips"), input);
     call(put("/api/payroll/layout"), Map.of("layout", "Synthetic layout", "labels", Map.of("regularMinor", "Basic salary")));
@@ -92,7 +92,11 @@ class PayrollRecoveryTest {
     backup.restore(deleted, PASSWORD, CONFIRM);
     login();
     var workspace = call(get("/api/payroll"), null);
-    assertFalse(workspace.get("slips").get(0).get("hasOriginal").asBoolean());
+    var recovered = workspace.get("slips").get(0);
+    assertFalse(recovered.get("hasOriginal").asBoolean());
+    assertEquals(-5000L, recovered.at("/amounts/deductionsMinor").asLong());
+    assertEquals(0L, recovered.get("arithmeticVarianceMinor").asLong());
+    assertEquals(0L, backup.counts().get("LEDGER_ENTRIES"));
     assertEquals(200000, workspace.get("baselines").get(0).get("regularMinor").asLong());
     assertEquals(10000, workspace.get("employeeTotalMinor").asLong());
     assertEquals(1L, backup.counts().get("PAYROLL_LAYOUTS"));

@@ -1,13 +1,29 @@
 import { useState } from 'react';
-import { amountLabels, fields, frequencies, payroll, type Field, type Slip, type Run,
+import { amountLabels, fields, frequencies, payroll, PayrollError, type Receipt, type Field, type Slip, type Run,
   type Workspace, type Extraction, type LocalTools } from '../api/payroll';
 import { minorToInput, money, parseMoney } from '../domain/money';
 
 type Props = {
   slip?: Slip; workspace: Workspace; tools: LocalTools | null; run: Run;
-  cancel: () => void; saved: (job: string, date: string, reference: string) => Promise<void>;
+  reopen: () => Promise<void>; cancel: () => void; saved: (job: string, date: string, reference: string) => Promise<void>;
 };
 type Labels = Partial<Record<Field, string>>;
+
+function inputAmount(key: Field, minor: number): string {
+  return key === 'deductionsMinor' && minor < 0 ? '-' + minorToInput(-minor) : minorToInput(minor);
+}
+
+function reviewedAmount(key: Field, value: string): number | null {
+  const clean = value.trim();
+  if (!clean) return null;
+  if (key === 'deductionsMinor' && clean.startsWith('-')) return -parseMoney(clean.slice(1), amountLabels[key]);
+  return parseMoney(clean, amountLabels[key]);
+}
+
+function sameReceipt(previous: Receipt, current: Receipt) {
+  return previous.date === current.date && previous.description === current.description
+    && previous.amountMinor === current.amountMinor;
+}
 
 function fileContents(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -18,7 +34,7 @@ function fileContents(file: File): Promise<string> {
   });
 }
 
-export default function PayrollEditor({ slip, workspace, tools, run, cancel, saved }: Props) {
+export default function PayrollEditor({ slip, workspace, tools, run, cancel, saved, reopen }: Props) {
   const [job, setJob] = useState(slip?.job ?? '');
   const [reference, setReference] = useState(slip?.reference ?? '');
   const [date, setDate] = useState(slip?.date ?? '');
@@ -26,13 +42,19 @@ export default function PayrollEditor({ slip, workspace, tools, run, cancel, sav
   const [payRun, setPayRun] = useState(slip ? slip.regularRun ? 'REGULAR' : 'OFF_CYCLE' : '');
   const [layout, setLayout] = useState(slip?.layout ?? '');
   const [receiptId, setReceiptId] = useState(slip?.receiptId ?? '');
+  // Hold the displayed receipt evidence through save. Only an explicit refresh replaces it.
+  const [bankWorkspace, setBankWorkspace] = useState(workspace);
+  const [changedReceipts, setChangedReceipts] = useState<string[]>([]);
+  const [confirmReceiptChange, setConfirmReceiptChange] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [bankNotice, setBankNotice] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [retain, setRetain] = useState(false);
   const [preview, setPreview] = useState<Extraction | null>(null);
   const [labels, setLabels] = useState<Labels | null>(null);
   const [mappingNotice, setMappingNotice] = useState('');
   const [amounts, setAmounts] = useState<Record<Field, string>>(() => Object.fromEntries(fields.map(key =>
-    [key, slip?.amounts[key] == null ? '' : minorToInput(slip.amounts[key])])) as Record<Field, string>);
+    [key, slip?.amounts[key] == null ? '' : inputAmount(key, slip.amounts[key])])) as Record<Field, string>);
   const [autoFields, setAutoFields] = useState<Field[]>([]);
 
   function clearSuggestions() {
@@ -56,24 +78,49 @@ export default function PayrollEditor({ slip, workspace, tools, run, cancel, sav
     for (const key of fields) {
       if (updated[key] && !autoFields.includes(key)) continue;
       const field = result.fields[key];
-      updated[key] = field?.minor != null && !field.ambiguous ? minorToInput(field.minor) : '';
+      updated[key] = field?.minor != null && !field.ambiguous ? inputAmount(key, field.minor) : '';
       if (updated[key]) suggested.push(key);
     }
     setAmounts(updated);
     setAutoFields(suggested);
     setPreview(result);
   }
+  const latestSlip = bankWorkspace.slips.find(s => s.id === slip?.id);
+  const staleSlip = !!slip && slip.revision !== latestSlip?.revision;
+  const eligible = bankWorkspace.receipts.filter(r => !bankWorkspace.slips.some(s => s.id !== slip?.id && s.receiptId === r.id));
+  const selectedReceipt = eligible.find(r => r.id === receiptId);
+  const linkedReceiptChanged = !!selectedReceipt && receiptId === latestSlip?.receiptId && latestSlip.bankState === 'CHANGED';
+  const newSelectionChanged = !!selectedReceipt && receiptId !== latestSlip?.receiptId && changedReceipts.includes(receiptId);
+
+  async function refreshReceipts() {
+    const next = await payroll<Workspace>();
+    const prior = new Map(bankWorkspace.receipts.map(r => [r.id, r]));
+    const changed = next.receipts.filter(r => {
+      const earlier = prior.get(r.id);
+      return earlier && !sameReceipt(earlier, r);
+    });
+    setChangedReceipts(previous => [...new Set([...previous, ...changed.map(r => r.id)])]);
+    setBankWorkspace(next); setConfirmReceiptChange(false); setConflict(false);
+    setBankNotice('Bank evidence refreshed. Your payslip edits are still here.');
+  }
   async function save() {
     const body = {
       id: slip?.id ?? null, revision: slip?.revision ?? null, job: job.trim(), date, reference: reference.trim(),
       frequency, layout: layout.trim() || 'Manual', regularRun: payRun === 'REGULAR', receiptId: receiptId || null,
-      amounts: Object.fromEntries(fields.map(key => [key, amounts[key].trim() === '' ? null : parseMoney(amounts[key].trim(), amountLabels[key])])),
+      expectedReceipt: selectedReceipt ?? null, confirmReceiptChange,
+      amounts: Object.fromEntries(fields.map(key => [key, reviewedAmount(key, amounts[key])])),
       ...(retain && file ? { originalType: file.type, originalBase64: await fileContents(file) } : {}),
     };
-    await payroll('/slips', 'POST', body);
+    try {
+      await payroll('/slips', 'POST', body);
+    } catch (error) {
+      if (error instanceof PayrollError && error.status === 409) {
+        setConfirmReceiptChange(false); setConflict(true); setBankNotice('');
+      }
+      throw error;
+    }
     await saved(body.job, date, body.reference);
   }
-  const eligible = workspace.receipts.filter(r => !workspace.slips.some(s => s.id !== slip?.id && s.receiptId === r.id));
 
   return <form className="payroll-card" onSubmit={e => { e.preventDefault(); void run(save); }}>
     <h3>{slip ? 'Correct reviewed payslip' : 'New payslip'}</h3>
@@ -126,7 +173,7 @@ export default function PayrollEditor({ slip, workspace, tools, run, cancel, sav
     </section>
     <section aria-label="Reviewed amounts" className="payroll-section">
       <h4>Current-period amounts</h4>
-      <p>Leave unknown amounts blank. Enter 0 only when you have confirmed zero. Exclude the employee pension from other deductions, and exclude benefits in kind from regular cash gross.</p>
+      <p>Leave unknown amounts blank. Enter 0 only when you have confirmed zero. Exclude the employee pension from other deductions, and exclude benefits in kind from regular cash gross. Enter a tax refund as a negative amount in other deductions.</p>
       <div className="payroll-grid">{fields.map(key => <div key={key}>
         <label>{amountLabels[key]} (€)<input inputMode="decimal" value={amounts[key]} onChange={e => {
           setAmounts({ ...amounts, [key]: e.target.value }); setAutoFields(autoFields.filter(f => f !== key));
@@ -134,15 +181,29 @@ export default function PayrollEditor({ slip, workspace, tools, run, cancel, sav
         {preview && <small>{preview.fields[key]?.ambiguous ? 'Ambiguous — review the source line' :
           preview.fields[key]?.minor == null ? 'No candidate found' : 'Source: ' + preview.fields[key].label + ' · ' + money(preview.fields[key].minor!)}</small>}
       </div>)}</div>
-      <label>Bank receipt<select value={receiptId} onChange={e => setReceiptId(e.target.value)}>
+      <label>Bank receipt<select value={receiptId} onChange={e => {
+        setReceiptId(e.target.value); setConfirmReceiptChange(false);
+      }}>
         <option value="">Unmatched</option>
-        {slip?.receiptId && !eligible.some(r => r.id === slip.receiptId) && <option disabled value={slip.receiptId}>Previously linked line is unavailable</option>}
+        {receiptId && !selectedReceipt && <option disabled value={receiptId}>Selected bank receipt is unavailable</option>}
         {eligible.map(r => <option key={r.id} value={r.id}>{r.date} · {r.description} · {money(r.amountMinor)}</option>)}
       </select></label>
-      {slip?.bankState === 'INVALIDATED' && <p>Choose another receipt or select Unmatched before saving.</p>}
-      {slip?.bankState === 'CHANGED' && <p>The linked receipt changed. Saving reconfirms the displayed bank line.</p>}
+      {receiptId && !selectedReceipt && <p>Choose another receipt or select Unmatched before saving.</p>}
+      {selectedReceipt && (linkedReceiptChanged || newSelectionChanged) && <>
+        <label className="payroll-check"><input type="checkbox" checked={confirmReceiptChange}
+          onChange={e => setConfirmReceiptChange(e.target.checked)} />
+          I reviewed the changed receipt: {selectedReceipt.date} · {selectedReceipt.description} · {money(selectedReceipt.amountMinor)}
+        </label>
+        {linkedReceiptChanged && <p>Leave this unchecked to save other edits and keep the bank receipt flagged for review.</p>}
+      </>}
+      <button type="button" onClick={() => void run(refreshReceipts)}>Refresh bank evidence</button>
+      {conflict && <p>Refresh the evidence before saving again. Your draft is still here.</p>}
+      {bankNotice && <p role="status">{bankNotice}</p>}
+      {staleSlip && <p>This payslip has a newer saved revision. Your draft is still visible for comparison.
+        <button type="button" onClick={() => void run(reopen)}>Discard draft and reopen latest payslip</button></p>}
     </section>
-    <div className="payroll-actions"><button type="submit">Save reviewed payslip</button>
+    <div className="payroll-actions"><button type="submit"
+      disabled={conflict || staleSlip || (!!receiptId && !selectedReceipt) || (newSelectionChanged && !confirmReceiptChange)}>Save reviewed payslip</button>
       <button type="button" onClick={cancel}>Discard edits</button></div>
   </form>;
 }
