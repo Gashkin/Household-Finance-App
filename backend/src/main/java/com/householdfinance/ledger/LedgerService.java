@@ -662,7 +662,11 @@ public class LedgerService {
     return Set.of("TRANSFER", "CARD_SETTLEMENT").contains(Objects.toString(e.linkType, ""));
   }
 
-  private static boolean isReversalRelationship(LedgerEntry e) {
+  static boolean needsTransferCounterpart(LedgerEntry entry) {
+    return entry.kind.equals("TRANSFER") && entry.linkedEntryId == null;
+  }
+
+  static boolean isReversalRelationship(LedgerEntry e) {
     return Set.of("REFUND", "REVERSAL").contains(Objects.toString(e.linkType, ""));
   }
 
@@ -670,6 +674,12 @@ public class LedgerService {
     if (!e.status.equals("BOOKED") || isTransferRelationship(e)) return 0;
     if (isReversalRelationship(e)) return e.amountMinor > 0 ? -e.amountMinor : 0;
     return e.kind.equals("ACTIVITY") ? Math.max(0, -e.amountMinor) : 0;
+  }
+
+  static String reviewedFlowCategory(LedgerEntry entry, Map<String, LedgerEntry> visibleSources) {
+    if (!isReversalRelationship(entry)) return entry.categoryId;
+    var original = entry.linkedEntryId == null ? null : visibleSources.get(entry.linkedEntryId);
+    return original == null || !original.reviewState.equals("CONFIRMED") ? null : original.categoryId;
   }
 
   public static long incomeContribution(LedgerEntry e) {

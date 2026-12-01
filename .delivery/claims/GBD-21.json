@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-21",
+  "page_id": "41ad3419-fef0-8185-96de-f7caf63b5c3b",
+  "branch": "story/21-delivery",
+  "token": "claim-token:gbd21-54d12207-9154-4a44-9a53-9cdad9079dcd",
+  "claimed_at": "2026-11-30T22:56:50Z",
+  "base_sha": "2c34afd4ef32ae4aebba8b9c3236168020345a7c",
+  "history": [
+    {
+      "event": "claim",
+      "method": "Canonical GitHub branch claim and matching Notion ownership."
+    }
+  ]
+}

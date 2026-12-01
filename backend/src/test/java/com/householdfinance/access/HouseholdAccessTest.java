@@ -93,8 +93,8 @@ class HouseholdAccessTest {
     var modules=invoke("GET","/api/access/me",owner,null,200).path("modules");
     List<String> paths=new ArrayList<>();
     modules.forEach(m->m.path("pages").forEach(p->paths.add(p.path("path").asText())));
-    assertEquals(16,paths.size());
-    assertEquals(16,new HashSet<>(paths).size());
+    assertEquals(17,paths.size());
+    assertEquals(17,new HashSet<>(paths).size());
     for(String path:paths)
       mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
 

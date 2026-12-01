@@ -97,7 +97,7 @@ public class ActivityReviewService {
     var list=new ArrayList<String>();if(!e.reviewState.equals("CONFIRMED"))list.add("PROVISIONAL");
     if(e.categoryId==null&&e.kind.equals("ACTIVITY")&&!LedgerService.isTransferRelationship(e))list.add("CATEGORY");
     if(e.status.equals("PENDING"))list.add("PENDING");
-    if(e.kind.equals("TRANSFER")&&e.linkedEntryId==null)list.add("COUNTERPART");return list;
+    if(LedgerService.needsTransferCounterpart(e))list.add("COUNTERPART");return list;
   }
   @Transactional(readOnly=true) public List<Item> queue(String accountId,LocalDate from,LocalDate to,String issue,String risk){
     AccessContext.requireRead();check(from!=null&&to!=null&&!from.isAfter(to),"Choose a valid date range");
