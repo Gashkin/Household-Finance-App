@@ -238,10 +238,13 @@ public class ActivityReviewService {
 
   private void saveRefundAllocation(LedgerEntry refund,List<CategoryAllocations.Line> lines,
       String category,String reason) {
-    if(refund.allocations.equals(lines) && Objects.equals(refund.categoryId,category)) return;
+    String state=lines.isEmpty()?refund.reviewState:"CONFIRMED";
+    if(refund.allocations.equals(lines) && Objects.equals(refund.categoryId,category)
+        && state.equals(refund.reviewState)) return;
     var before=encode(refund);
     refund.allocations=lines;
     refund.categoryId=category;
+    refund.reviewState=state;
     refund.allocationRevision++;
     audit(refund.accountId,"REFUND_ALLOCATION",reason,before,refund);
   }

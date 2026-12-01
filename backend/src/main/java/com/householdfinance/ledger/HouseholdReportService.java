@@ -52,7 +52,7 @@ public class HouseholdReportService {
   record Activity(String id, String account, LocalDate date, String description, long amountMinor,
                   String state, String source, String categoryKey, String categoryLabel, String issue,
                   Long spendMinor, Long incomeMinor, String reference, String originalActivityId,
-                  List<Allocation> allocations) {}
+                  String originalReference, List<Allocation> allocations) {}
   record Allocation(String categoryKey, String categoryLabel, long spendMinor) {}
   record Group(String key, String name, long spendMinor) {}
   record Category(String key, String groupKey, String group, String category, String subcategory, long spendMinor) {}
@@ -213,6 +213,7 @@ public class HouseholdReportService {
         }
       }
       var bucket = category == null && owned && spend != 0 ? unallocated() : category;
+      var original = split && e.linkedEntryId != null ? originals.get(e.linkedEntryId) : null;
       if (detail) rows.add(new Activity(owned ? e.id : null, effective.get(e.accountId).name, e.date,
           owned ? e.description : null, e.amountMinor,
           reviewed ? "Confirmed" : e.status.equals("PENDING") ? "Pending" : "Provisional",
@@ -220,7 +221,8 @@ public class HouseholdReportService {
           split || bucket == null ? null : bucket.key(),
           split ? "Split" : bucket == null ? null : categoryLabel(bucket), issue,
           owned && reviewed ? spend : null, owned && reviewed ? income : null,
-          split ? e.reference : null, split ? e.linkedEntryId : null, List.copyOf(allocated)));
+          split ? e.reference : null, original == null ? null : original.id,
+          original == null ? null : original.reference, List.copyOf(allocated)));
     }
     boolean evidence = coverage || confirmed;
     var summary = new Observed(dates, effective.size(), unresolved, coverage, activity.size(),

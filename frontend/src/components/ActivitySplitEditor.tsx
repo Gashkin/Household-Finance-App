@@ -199,6 +199,8 @@ function PurchaseForm({ initial, categories, onSaved, reload }: {
     {!clearing && <>
       <AllocationFields title="Split amounts" lines={lines} choices={purchaseChoices} total={-purchase.amountMinor}
         minimum={2} onChange={setLines} />
+      {detail.refunds.some(refund => refund.reviewState !== 'CONFIRMED') &&
+        <p>Saving these allocations also confirms the provisional linked credits.</p>}
       {detail.refunds.map(refund => <AllocationFields key={refund.id}
         title={refund.description + ' · ' + refund.date + ' · ' + money(refund.amountMinor)}
         total={refund.amountMinor} choices={creditChoices(refund.id)} lines={refunds[refund.id]}

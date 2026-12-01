@@ -109,7 +109,8 @@ function ReportBody({ report: r, actions }: { report: Report; actions: ReactNode
           headings={r.scope === 'OWNED' ? ['Date', 'Account', 'Activity and source', 'Amount', 'State', 'Category', 'Spending impact']
             : ['Date', 'Account', 'Amount', 'State']}>
           {visibleRows.map((a, index) => <tr key={a.id ?? first + index}><td>{a.date}</td><td>{a.account}</td>
-            {r.scope === 'OWNED' && <td>{a.description}<small>{a.source}</small>{a.reference && <small>{a.reference}</small>}</td>}
+            {r.scope === 'OWNED' && <td>{a.description}<small>{a.source}</small>{a.reference && <small>{a.reference}</small>}
+              {a.originalReference && <small>Original reference {a.originalReference}</small>}</td>}
             <td>{money(a.amountMinor)}</td><td>{a.state}{a.issue && <small>{a.issue}</small>}</td>
             {r.scope === 'OWNED' && <><td>{a.categoryLabel ?? '—'}
               {a.allocations.map(line => <small key={line.categoryKey}>{line.categoryLabel} · {money(line.spendMinor)}</small>)}</td>

@@ -101,7 +101,10 @@ class CategorySplitTest {
     assertEquals(Map.of(groceries,-1500L,household,-1501L),actual(later.id()));
     var refundReport = preview(current,today).report();
     assertEquals(-3001L,refundReport.actuals().spentMinor());
-    assertTrue(refundReport.activity().stream().allMatch(row -> purchase.id.equals(row.originalActivityId())));
+    assertTrue(refundReport.activity().stream().allMatch(row -> purchase.id.equals(row.originalActivityId())
+        && purchase.reference.equals(row.originalReference())));
+    var refundCsv = HouseholdReportFiles.csv(refundReport,HouseholdReportFiles.Dataset.ALLOCATIONS);
+    assertTrue(refundCsv.contains("\"late-refund\",\"" + purchase.id + "\",\"receipt-100\""));
     assertEquals(43001,ledger.position(today).cashMinor());
     assertEquals(3,ledger.activity(account).size());
 
@@ -178,12 +181,15 @@ class CategorySplitTest {
     review.classify(purchase.id,new Classification(revision(),groceries,"CONFIRMED",REASON,false));
     var refund = entry("historical-refund",current,"25.00","ACTIVITY");
     review.link(refund.id,new Link(revision(),purchase.id,revision(),"REFUND",REASON));
+    review.classify(refund.id,new Classification(revision(),groceries,"PROVISIONAL",REASON,false));
     int before = ledger.history(account).size();
     assertThrows(IllegalArgumentException.class,() -> save(purchase.id,purchaseLines("65.01","34.99"),Map.of(),null));
     assertThrows(IllegalArgumentException.class,() -> save(purchase.id,purchaseLines("80.00","20.00"),
         Map.of(refund.id,List.of(line(household,"25.00"))),null));
     assertEquals(before,ledger.history(account).size());
-    save(purchase.id,purchaseLines("65.01","34.99"),Map.of(refund.id,List.of(line(household,"25.00"))),null);
+    var allocated=save(purchase.id,purchaseLines("65.01","34.99"),Map.of(refund.id,List.of(line(household,"25.00"))),null);
+    assertEquals("CONFIRMED",allocated.refunds().getFirst().reviewState);
+    assertEquals(-2500L,preview(current,today).report().actuals().spentMinor());
     review.category(household,new CategoryInput(0L,"Household",null,true,"0.00",null,REASON));
     review.category(groceries,new CategoryInput(0L,"Groceries",null,true,"0.00",null,REASON));
     assertThrows(IllegalArgumentException.class,() -> review.category(household,
@@ -227,7 +233,7 @@ class CategorySplitTest {
       var shared = reports.preview(new Filter(Scope.SHARED,PeriodKind.CUSTOM,null,prior,purchaseDate,null,false)).report();
       assertEquals(10000L,shared.actuals().spentMinor());
       assertTrue(shared.categories().isEmpty());
-      assertTrue(shared.activity().stream().allMatch(e -> e.allocations().isEmpty() && e.reference()==null));
+      assertTrue(shared.activity().stream().allMatch(e -> e.allocations().isEmpty() && e.reference()==null && e.originalReference()==null));
     } finally {
       AccessContext.enter(owner);
     }

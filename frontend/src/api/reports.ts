@@ -21,7 +21,7 @@ type Account = {
 type Activity = {
   id: string | null; account: string; date: string; description: string | null; amountMinor: number;
   state: string; source: string | null; categoryKey: string | null; categoryLabel: string | null; issue: string | null;
-  spendMinor: number | null; incomeMinor: number | null; reference: string | null;
+  spendMinor: number | null; incomeMinor: number | null; reference: string | null; originalReference: string | null;
   allocations: { categoryKey: string; categoryLabel: string; spendMinor: number }[];
 };
 export type Category = {

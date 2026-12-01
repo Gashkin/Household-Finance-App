@@ -101,9 +101,13 @@ test('split a reconciled purchase and trace a later allocated refund to its bank
   await page.getByRole('button', { name: 'Run report' }).click();
   const sources = page.getByRole('table', { name: 'Source transactions' });
   await expect(sources.getByRole('row').filter({ hasText: purchase })).toHaveCount(1);
-  await expect(sources.getByRole('row').filter({ hasText: refund })).toContainText('Split household · -10.05 EUR');
+  const refundRow = sources.getByRole('row').filter({ hasText: refund });
+  await expect(refundRow).toContainText('Split household · -10.05 EUR');
+  await expect(refundRow).toContainText('Original reference purchase-ref');
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Allocations CSV' }).click();
   const allocationFile = await pending;
-  expect(await readFile(await allocationFile.path(), 'utf8')).toContain('"Split household",-1005');
+  const exported = await readFile(await allocationFile.path(), 'utf8');
+  expect(exported).toContain('"Split household",-1005');
+  expect(exported).toMatch(/"refund-ref","[^"]+","purchase-ref"/);
 });

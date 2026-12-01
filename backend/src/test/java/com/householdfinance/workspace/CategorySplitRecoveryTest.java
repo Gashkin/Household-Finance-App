@@ -57,13 +57,14 @@ class CategorySplitRecoveryTest {
       var old = archive(json,backup.exportBackup(PASSPHRASE));
       legacy = encrypt(json,new WorkspaceBackupService.Archive(9,old.createdAt(),LegacyArchiveFixture.tables(old,9)));
 
-      review.split(purchaseId,new SplitChange(2L,0L,List.of(new AllocationInput(groceryId,"65.01"),
-          new AllocationInput(household,"34.99")),Map.of(),null,REASON));
       add(ledger,account,2,"refund","20.01");
       refundId = ledger.activity(account).stream().filter(e -> e.reference.equals("refund")).findFirst().orElseThrow().id;
-      review.link(refundId,new Link(3L,purchaseId,3L,"REFUND",REASON,1L,
-          List.of(new AllocationInput(household,"20.01"))));
-      ledger.reconcile(account,today,new LedgerService.Reconcile(4L,"420.01",REASON,true,false));
+      review.link(refundId,new Link(3L,purchaseId,3L,"REFUND",REASON));
+      review.classify(refundId,new Classification(4L,groceryId,"PROVISIONAL",REASON,false));
+      review.split(purchaseId,new SplitChange(5L,0L,List.of(new AllocationInput(groceryId,"65.01"),
+          new AllocationInput(household,"34.99")),Map.of(refundId,List.of(new AllocationInput(household,"20.01"))),
+          null,REASON));
+      ledger.reconcile(account,today,new LedgerService.Reconcile(5L,"420.01",REASON,true,false));
       assertRestored(app,account,purchaseId,refundId,periodId,groceryId);
       current = backup.exportBackup(PASSPHRASE);
       var saved = archive(json,current);
@@ -129,6 +130,7 @@ class CategorySplitRecoveryTest {
     assertEquals("purchase",detail.purchase().reference);
     assertEquals(6501L,detail.purchase().allocations.getFirst().amountMinor());
     assertEquals(refundId,detail.refunds().getFirst().id);
+    assertEquals("CONFIRMED",detail.refunds().getFirst().reviewState);
     assertEquals(2001L,detail.refunds().getFirst().allocations.getFirst().amountMinor());
     assertEquals(2,ledger.activity(account).size());
     var position = ledger.position(today);

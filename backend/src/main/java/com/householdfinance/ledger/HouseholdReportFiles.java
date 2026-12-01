@@ -34,9 +34,10 @@ final class HouseholdReportFiles {
             a.state(), a.source(), a.categoryLabel(), a.spendMinor(), a.incomeMinor(), a.issue()));
       }
       case ALLOCATIONS -> {
-        row(out,"activity_id","source_reference","original_activity_id","date","category_id","category","spending_minor");
+        row(out,"activity_id","source_reference","original_activity_id","original_source_reference",
+            "date","category_id","category","spending_minor");
         r.activity().forEach(a -> a.allocations().forEach(line -> row(out,a.id(),a.reference(),
-            a.originalActivityId(),a.date(),line.categoryKey(),line.categoryLabel(),line.spendMinor())));
+            a.originalActivityId(),a.originalReference(),a.date(),line.categoryKey(),line.categoryLabel(),line.spendMinor())));
       }
       case BUDGETS -> {
         row(out, "category", "revision", "original_minor", "revised_minor", "rollover_minor",
@@ -137,7 +138,8 @@ final class HouseholdReportFiles {
     if (r.activity().isEmpty()) line(out, "No source rows in these dates.");
     r.activity().forEach(a -> {
       line(out, a.date(), a.account(), a.description(), money(a.amountMinor()),
-          a.state(), a.categoryLabel(), a.source(), a.id(), a.issue());
+          a.state(), a.categoryLabel(), a.source(), a.id(), a.issue(),
+          a.originalReference() == null ? null : "Original reference " + a.originalReference());
       a.allocations().forEach(allocation -> line(out,"Allocation",a.reference(),allocation.categoryLabel(),
           money(allocation.spendMinor())));
     });
