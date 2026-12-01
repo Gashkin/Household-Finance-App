@@ -51,6 +51,8 @@ public class HouseholdReportController {
       return error(HttpStatus.UNPROCESSABLE_CONTENT, r.budget().message());
     if (dataset == Dataset.RECURRING && r.commitments().data() == null)
       return error(HttpStatus.UNPROCESSABLE_CONTENT, r.commitments().message());
+    if (dataset == Dataset.ALLOCATIONS && r.scope() != Scope.OWNED)
+      return error(HttpStatus.UNPROCESSABLE_CONTENT, "Allocation downloads are available for your owned records.");
     boolean readable = dataset == Dataset.REPORT;
     String extension = readable ? "txt" : "csv";
     String name = "household-" + dataset.name().toLowerCase(Locale.ROOT) + "-" + r.selected().from() + "." + extension;

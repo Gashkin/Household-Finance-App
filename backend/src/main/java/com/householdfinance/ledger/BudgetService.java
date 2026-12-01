@@ -130,9 +130,11 @@ public class BudgetService {
       if(!e.status.equals("BOOKED")||!e.reviewState.equals("CONFIRMED")){unresolved++;continue;}
       if(LedgerService.isTransferRelationship(e))continue;
       income=sum(income,LedgerService.incomeContribution(e));
-      long spend=LedgerService.spendingContribution(e);
-      String category=spend==0?e.categoryId:LedgerService.reviewedFlowCategory(e,byId);
-      if(category!=null)actual.merge(category,spend,this::sum);else if(spend!=0)unresolved++;
+      var flows=CategoryAllocations.spending(e,byId);
+      if(flows.isEmpty()){
+        if(LedgerService.spendingContribution(e)!=0)unresolved++;
+        else if(e.categoryId!=null)actual.putIfAbsent(e.categoryId,0L);
+      }else for(var flow:flows)actual.merge(flow.categoryId(),flow.spendMinor(),this::sum);
     }
     Map<String,Line> original=new LinkedHashMap<>();p.original().forEach(l->original.put(l.categoryId(),l));Map<String,Line> current=new LinkedHashMap<>();p.lines().forEach(l->current.put(l.categoryId(),l));Set<String> keys=new LinkedHashSet<>(current.keySet());keys.addAll(original.keySet());keys.addAll(actual.keySet());
     Map<String,String> names=new HashMap<>();review.categories().forEach(c->names.put(c.id(),c.name()));var rows=new ArrayList<Row>();

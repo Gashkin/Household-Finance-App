@@ -1,5 +1,6 @@
 package com.householdfinance.workspace;
 
+import com.householdfinance.ledger.CategoryAllocations;
 import com.fasterxml.jackson.databind.*;
 import java.sql.*;
 import java.time.Instant;
@@ -102,7 +103,7 @@ public class WorkspaceBackupService {
             });
             tables.put(table, new TableData(cols, rows));
         }
-        return new Archive(9, Instant.now().toString(), tables);
+        return new Archive(10, Instant.now().toString(), tables);
     }
     private byte[] encodeSnapshot() {
         byte[] plain;
@@ -148,7 +149,7 @@ public class WorkspaceBackupService {
         try { archive = json.readValue(plain,Archive.class); }
         catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
         finally { Arrays.fill(plain,(byte)0); }
-        if (archive==null || archive.version()<1 || archive.version()>9 || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
+        if (archive==null || archive.version()<1 || archive.version()>10 || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
         List<String> restoreTables = archive.version()==1 ? V1_TABLES : archive.version()==2 ? V2_TABLES : archive.version()==3 ? V3_TABLES : archive.version()==4 ? TABLES : archive.version()==5 ? V5_TABLES : archive.version()==6 ? V6_TABLES : archive.version()==7 ? V7_TABLES : archive.version()==8 ? V8_TABLES : ALL_TABLES;
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
         var currentOwner=jdbc.queryForList("SELECT CREDENTIAL FROM HOUSEHOLD_USERS WHERE ID='owner'");
@@ -157,6 +158,8 @@ public class WorkspaceBackupService {
         for (String table : restoreTables) {
             TableData data = archive.tables().get(table);
             var expected=columns(table);
+            if(archive.version()<10 && table.equals("LEDGER_ENTRIES"))
+                expected=expected.stream().filter(c -> !Set.of("ALLOCATIONS","ALLOCATION_REVISION").contains(c)).toList();
             if(archive.version()<7 && table.equals("LEDGER_ENTRIES"))expected=expected.stream().filter(c -> !Set.of("CATEGORY_ID","REVIEW_STATE","LINKED_ENTRY_ID","LINK_TYPE").contains(c)).toList();
             if(archive.version()<5)expected=expected.stream().filter(c -> !Set.of("OWNER_ID","SHARED","ACTOR_ID","SCOPE_REFS").contains(c)).toList();
             if (data==null || data.columns()==null || data.columns().size()!=expected.size()
@@ -177,6 +180,12 @@ public class WorkspaceBackupService {
                 }
                 if (table.equals("CATEGORIES"))
                     com.householdfinance.service.LegacyMoney.parse(row.get(data.columns().indexOf("BUDGET")),false);
+                if (archive.version()>=10 && table.equals("LEDGER_ENTRIES")) {
+                    java.util.function.Function<String,String> field = name -> row.get(data.columns().indexOf(name));
+                    CategoryAllocations.validateBackup(
+                        field.apply("ALLOCATIONS"), field.apply("ALLOCATION_REVISION"), field.apply("AMOUNT_MINOR"),
+                        field.apply("REVIEW_STATE"), field.apply("STATUS"), field.apply("KIND"), field.apply("LINK_TYPE"));
+                }
                 if (table.equals("HOUSEHOLD_CONTRACTS"))
                     com.householdfinance.contracts.SubscriptionAnalysis.validateRecovery(row.get(data.columns().indexOf("PAYLOAD")), json);
             }
@@ -207,6 +216,7 @@ public class WorkspaceBackupService {
                 for (int i=0; i<row.size(); i++) statement.setString(i+1,row.get(i));
             });
         }
+        if(archive.version()>=10) validateAllocationLinks();
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");
@@ -223,6 +233,26 @@ public class WorkspaceBackupService {
         jdbc.update("UPDATE REVIEW_EMAIL_PREFERENCES SET ENABLED=FALSE,VERIFIED=FALSE,ADDRESS='',CODE_HASH=NULL,CHALLENGE=NULL,CODE_EXPIRES=NULL");
         jdbc.update("UPDATE REVIEW_EMAIL_DELIVERIES SET STATE='SUPPRESSED' WHERE STATE IN ('READY','RETRY')");
         return counts();
+    }
+
+    private void validateAllocationLinks() {
+        var allocations = jdbc.query("""
+            SELECT e.ID, a.ID, COALESCE(a.OWNER_ID, 'owner'), e.LINKED_ENTRY_ID, e.LINK_TYPE, e.ACTIVITY_DATE, e.ALLOCATIONS
+            FROM LEDGER_ENTRIES e LEFT JOIN LEDGER_ACCOUNTS a ON e.ACCOUNT_ID = a.ID
+            WHERE e.ALLOCATIONS IS NOT NULL OR (e.STATUS = 'BOOKED'
+                AND e.LINK_TYPE IN ('REFUND', 'REVERSAL')
+                AND EXISTS (SELECT 1 FROM LEDGER_ENTRIES source
+                    WHERE source.ID = e.LINKED_ENTRY_ID AND source.ALLOCATIONS IS NOT NULL))
+            """, (rs, row) -> new CategoryAllocations.Recovered(rs.getString(1),rs.getString(2),
+                rs.getString(3),rs.getString(4),rs.getString(5),rs.getObject(6,java.time.LocalDate.class),rs.getString(7)));
+        if (allocations.isEmpty()) return;
+        Map<String,String> categoryOwners = jdbc.query(
+            "SELECT ID, OWNER_ID FROM LEDGER_REVIEW_RECORDS WHERE KIND = 'CATEGORY'", rs -> {
+                var owners = new HashMap<String,String>();
+                while(rs.next()) owners.put(rs.getString(1),rs.getString(2));
+                return owners;
+            });
+        CategoryAllocations.validateRecovered(allocations,categoryOwners);
     }
 
     private void validateIdentities(Archive archive, TableData identities) {

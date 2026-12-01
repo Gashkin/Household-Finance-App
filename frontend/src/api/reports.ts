@@ -1,6 +1,6 @@
 export type Scope = 'OWNED' | 'SHARED';
 export type PeriodKind = 'CALENDAR' | 'CUSTOM' | 'SAVED';
-export type Dataset = 'REPORT' | 'ACCOUNTS' | 'ACTIVITY' | 'BUDGETS' | 'RECURRING';
+export type Dataset = 'REPORT' | 'ACCOUNTS' | 'ACTIVITY' | 'ALLOCATIONS' | 'BUDGETS' | 'RECURRING';
 
 export type Range = { from: string; to: string };
 export type Filter = {
@@ -21,7 +21,8 @@ type Account = {
 type Activity = {
   id: string | null; account: string; date: string; description: string | null; amountMinor: number;
   state: string; source: string | null; categoryKey: string | null; categoryLabel: string | null; issue: string | null;
-  spendMinor: number | null; incomeMinor: number | null;
+  spendMinor: number | null; incomeMinor: number | null; reference: string | null; originalReference: string | null;
+  allocations: { categoryKey: string; categoryLabel: string; spendMinor: number }[];
 };
 export type Category = {
   key: string; group: string; category: string; subcategory: string; spendMinor: number;

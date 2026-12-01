@@ -43,10 +43,11 @@ function ReportBody({ report: r, actions }: { report: Report; actions: ReactNode
   const [state, setState] = useState('');
   const [page, setPage] = useState(0);
   const detail = useRef<HTMLHeadingElement>(null);
-  const rows = r.activity.filter(a => (!category || a.categoryKey === category) && (!state || a.state === state));
+  const rows = r.activity.filter(a => (!category || a.categoryKey === category || a.allocations.some(line => line.categoryKey === category)) && (!state || a.state === state));
   const names = new Map<string, string>();
   r.activity.forEach(a => {
     if (a.categoryKey && a.categoryLabel) names.set(a.categoryKey, a.categoryLabel);
+    a.allocations.forEach(line => names.set(line.categoryKey, line.categoryLabel));
   });
   const first = page * PAGE_SIZE;
   const visibleRows = rows.slice(first, first + PAGE_SIZE);
@@ -108,9 +109,11 @@ function ReportBody({ report: r, actions }: { report: Report; actions: ReactNode
           headings={r.scope === 'OWNED' ? ['Date', 'Account', 'Activity and source', 'Amount', 'State', 'Category', 'Spending impact']
             : ['Date', 'Account', 'Amount', 'State']}>
           {visibleRows.map((a, index) => <tr key={a.id ?? first + index}><td>{a.date}</td><td>{a.account}</td>
-            {r.scope === 'OWNED' && <td>{a.description}<small>{a.source}</small></td>}
+            {r.scope === 'OWNED' && <td>{a.description}<small>{a.source}</small>{a.reference && <small>{a.reference}</small>}
+              {a.originalReference && <small>Original reference {a.originalReference}</small>}</td>}
             <td>{money(a.amountMinor)}</td><td>{a.state}{a.issue && <small>{a.issue}</small>}</td>
-            {r.scope === 'OWNED' && <><td>{a.categoryLabel ?? '—'}</td>
+            {r.scope === 'OWNED' && <><td>{a.categoryLabel ?? '—'}
+              {a.allocations.map(line => <small key={line.categoryKey}>{line.categoryLabel} · {money(line.spendMinor)}</small>)}</td>
               <td>{a.spendMinor == null ? '—' : money(a.spendMinor)}</td></>}</tr>)}
         </Table>
         {rows.length > PAGE_SIZE && <div className="report-actions report-pagination">
@@ -167,7 +170,7 @@ function ReportBody({ report: r, actions }: { report: Report; actions: ReactNode
 }
 
 const downloads: [Dataset, string][] = [
-  ['REPORT', 'Readable report'], ['ACCOUNTS', 'Accounts CSV'], ['ACTIVITY', 'Activity CSV'],
+  ['REPORT', 'Readable report'], ['ACCOUNTS', 'Accounts CSV'], ['ACTIVITY', 'Activity CSV'], ['ALLOCATIONS', 'Allocations CSV'],
   ['BUDGETS', 'Budgets CSV'], ['RECURRING', 'Recurring payments CSV'],
 ];
 
@@ -266,7 +269,7 @@ export default function ReportsWorkspace() {
     {!options && !busy && <button type="button" onClick={() => setInitialise(value => value + 1)}>Retry</button>}
     {preview && <ReportBody key={preview.fingerprint} report={preview.report} actions={<section className="report-panel">
       <h3>Downloads</h3>
-      <div className="report-actions">{downloads.map(([kind, text]) => <button key={kind} type="button"
+      <div className="report-actions">{downloads.filter(([kind]) => kind !== 'ALLOCATIONS' || preview.report.scope === 'OWNED').map(([kind, text]) => <button key={kind} type="button"
         disabled={exporting || (kind === 'BUDGETS' && !preview.report.budget.data)
           || (kind === 'RECURRING' && !preview.report.commitments.data)}
         onClick={() => void download(kind)}>{text}</button>)}</div>

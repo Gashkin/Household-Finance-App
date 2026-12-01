@@ -32,7 +32,7 @@ public class HouseholdReportService {
   private static final List<String> DEFINITIONS = List.of(
       "Activity uses the booked ledger date. Pending and provisional rows are shown separately.",
       "Reviewed income and net spending use confirmed booked activity. Transfers, card settlements and reconciliation adjustments are outside both flows.",
-      "Refunds reduce spending and reversals reduce the original flow on the date recorded. Owned refunds use the reviewed original category where available.",
+      "Refunds reduce spending and reversals reduce the original flow on the date recorded. Owned refunds use explicitly saved allocations or the reviewed original category.",
       "An account balance is booked ledger evidence as of the displayed date; a separate reconciliation date indicates what has been reviewed.",
       "Budget variance is original allocation minus categorised actuals. Remaining is revised allocation plus rollover minus categorised actuals.",
       "Commitments are scheduled or matched evidence. Matched payments are already in ledger activity and should not be added again.",
@@ -51,7 +51,9 @@ public class HouseholdReportService {
                  long pendingDebitMinor, LocalDate reconciledThrough, String provenance) {}
   record Activity(String id, String account, LocalDate date, String description, long amountMinor,
                   String state, String source, String categoryKey, String categoryLabel, String issue,
-                  Long spendMinor, Long incomeMinor) {}
+                  Long spendMinor, Long incomeMinor, String reference, String originalActivityId,
+                  String originalReference, List<Allocation> allocations) {}
+  record Allocation(String categoryKey, String categoryLabel, long spendMinor) {}
   record Group(String key, String name, long spendMinor) {}
   record Category(String key, String groupKey, String group, String category, String subcategory, long spendMinor) {}
   record Observed(Range range, int accountCount, int unresolved, boolean reconciledCoverage,
@@ -190,27 +192,37 @@ public class HouseholdReportService {
       confirmed |= reviewed;
       long spend = reviewed ? LedgerService.spendingContribution(e) : 0;
       long income = reviewed ? LedgerService.incomeContribution(e) : 0;
-      var category = owned ? category(e, originals, taxonomy) : null;
+      var category = owned ? category(LedgerService.reviewedFlowCategory(e, originals),taxonomy) : null;
+      var flows = owned && spend != 0 ? CategoryAllocations.spending(e,originals) : List.<CategoryAllocations.Flow>of();
+      boolean split = !flows.isEmpty() && !e.allocations.isEmpty();
       boolean counterpartMissing = LedgerService.needsTransferCounterpart(e);
-      boolean categoryMissing = owned && (spend != 0 || income != 0) && category == null;
+      boolean categoryMissing = owned && (spend != 0
+          ? flows.isEmpty() || flows.stream().anyMatch(flow -> !taxonomy.containsKey(flow.categoryId()))
+          : income != 0 && category == null);
       if (!reviewed || counterpartMissing || categoryMissing) unresolved++;
       String issue = !owned ? null : counterpartMissing ? "Missing transfer counterpart"
           : categoryMissing ? "Category unavailable" : null;
       spent = sum(spent, spend);
       earned = sum(earned, income);
-      var bucket = category == null && owned && spend != 0
-          ? new Category("unallocated", "unallocated", "Unallocated spending", "", "", 0) : category;
-      if (detail && spend != 0 && bucket != null) {
-        grouped.compute(bucket.key(), (key, previous) ->
-            new Category(key, bucket.groupKey(), bucket.group(), bucket.category(), bucket.subcategory(),
-                sum(previous == null ? 0 : previous.spendMinor(), spend)));
+      List<Allocation> allocated = new ArrayList<>();
+      if (detail && owned && spend != 0) {
+        if (flows.isEmpty()) addSpend(grouped,null,spend);
+        for (var flow : flows) {
+          var bucket = addSpend(grouped,category(flow.categoryId(),taxonomy),flow.spendMinor());
+          if (split) allocated.add(new Allocation(bucket.key(),categoryLabel(bucket),flow.spendMinor()));
+        }
       }
+      var bucket = category == null && owned && spend != 0 ? unallocated() : category;
+      var original = split && e.linkedEntryId != null ? originals.get(e.linkedEntryId) : null;
       if (detail) rows.add(new Activity(owned ? e.id : null, effective.get(e.accountId).name, e.date,
           owned ? e.description : null, e.amountMinor,
           reviewed ? "Confirmed" : e.status.equals("PENDING") ? "Pending" : "Provisional",
           owned ? e.source : null,
-          bucket == null ? null : bucket.key(), bucket == null ? null : categoryLabel(bucket), issue,
-          owned && reviewed ? spend : null, owned && reviewed ? income : null));
+          split || bucket == null ? null : bucket.key(),
+          split ? "Split" : bucket == null ? null : categoryLabel(bucket), issue,
+          owned && reviewed ? spend : null, owned && reviewed ? income : null,
+          split ? e.reference : null, original == null ? null : original.id,
+          original == null ? null : original.reference, List.copyOf(allocated)));
     }
     boolean evidence = coverage || confirmed;
     var summary = new Observed(dates, effective.size(), unresolved, coverage, activity.size(),
@@ -230,9 +242,19 @@ public class HouseholdReportService {
     return category.group() + (category.subcategory().isBlank() ? "" : " / " + category.subcategory());
   }
 
-  private Category category(LedgerEntry entry, Map<String, LedgerEntry> all,
-      Map<String, ActivityReviewService.Category> taxonomy) {
-    String categoryId = LedgerService.reviewedFlowCategory(entry, all);
+  private Category unallocated() {
+    return new Category("unallocated","unallocated","Unallocated spending","","",0);
+  }
+
+  private Category addSpend(Map<String,Category> grouped, Category category, long spend) {
+    var bucket = category == null ? unallocated() : category;
+    grouped.compute(bucket.key(), (key, previous) ->
+        new Category(key,bucket.groupKey(),bucket.group(),bucket.category(),bucket.subcategory(),
+            sum(previous == null ? 0 : previous.spendMinor(),spend)));
+    return bucket;
+  }
+
+  private Category category(String categoryId, Map<String, ActivityReviewService.Category> taxonomy) {
     var leaf = categoryId == null ? null : taxonomy.get(categoryId);
     if (leaf == null) return null;
     var parent = leaf.parentId() == null ? null : taxonomy.get(leaf.parentId());
