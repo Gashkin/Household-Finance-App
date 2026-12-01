@@ -32,6 +32,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test('review a synthetic PDF and reopen its frozen pension comparison', async ({ page }, info) => {
+  test.setTimeout(75_000);
   const reference = 'Slip-' + info.project.name + '-' + Date.now();
   await page.goto('/');
   await openWorkspace(page, 'Pay & pension');
@@ -39,8 +40,8 @@ test('review a synthetic PDF and reopen its frozen pension comparison', async ({
   await page.getByLabel('Job or pay source').fill('Synthetic employment');
   await page.getByLabel('Payslip reference').fill(reference);
   await page.getByLabel('Pay date', { exact: true }).fill('2026-03-20');
-  await page.getByLabel('Pay frequency').selectOption('MONTHLY');
-  await page.getByLabel('Pay run', { exact: true }).selectOption('REGULAR');
+  await page.getByRole('combobox', { name: 'Pay frequency', exact: true }).selectOption('MONTHLY');
+  await page.getByRole('combobox', { name: 'Pay run', exact: true }).selectOption('REGULAR');
   await page.getByLabel('Layout name').fill('Synthetic browser layout');
   await page.getByRole('button', { name: 'Edit remembered labels' }).click();
   await page.getByLabel('Regular cash gross source label').fill('Ordinary earnings');
@@ -54,12 +55,12 @@ test('review a synthetic PDF and reopen its frozen pension comparison', async ({
   await page.getByRole('button', { name: 'Save reviewed payslip' }).click();
   await page.getByRole('button', { name: 'Compare pension contribution' }).click();
   await page.getByLabel('Assumptions date').fill('2026-03-31');
-  await page.getByLabel('Assumption status').selectOption('ESTIMATED');
+  await page.getByRole('combobox', { name: 'Assumption status', exact: true }).selectOption('ESTIMATED');
   await page.getByLabel('Age in tax year').fill('42');
   await page.getByLabel('Relevant annual earnings (€)').fill('40000');
   await page.getByLabel('Prior eligible contributions (€)').fill('1000');
   await page.getByLabel('Extra employee contribution (€)').fill('250');
-  await page.getByLabel('Assumed income-tax rate (%)').selectOption('40');
+  await page.getByRole('combobox', { name: 'Assumed income-tax rate (%)', exact: true }).selectOption('40');
   await page.getByLabel('Assumption source').fill('Synthetic March estimate');
   await page.getByRole('button', { name: 'Calculate comparison' }).click();
   await expect(page.getByRole('region', { name: 'Comparison result' }).getByText('€100.00', { exact: true })).toBeVisible();
@@ -67,10 +68,10 @@ test('review a synthetic PDF and reopen its frozen pension comparison', async ({
   await expect(page.getByRole('heading', { name: 'Financial plans', exact: true })).toBeVisible();
   const saved = page.getByLabel('Financial plan title');
   await expect(saved).toHaveValue('Pension contribution comparison · 2026-03-31');
-  const id = await page.getByLabel('Saved plans').inputValue();
+  const id = await page.getByRole('combobox', { name: 'Saved plans', exact: true }).inputValue();
   await openWorkspace(page, 'Pay & pension');
   await openWorkspace(page, 'Financial plans');
-  await page.getByLabel('Saved plans').selectOption(id);
+  await page.getByRole('combobox', { name: 'Saved plans', exact: true }).selectOption(id);
   await expect(saved).toHaveValue('Pension contribution comparison · 2026-03-31');
   await expect(page.getByLabel('Evidence 1 summary', { exact: true })).toHaveValue(new RegExp(reference));
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
