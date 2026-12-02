@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   useIdentity,
   type WorkspaceModule,
@@ -24,6 +24,8 @@ import PlanAheadWorkspace from './components/PlanAheadWorkspace';
 import PlannerWorkspace from './components/PlannerWorkspace';
 import ReportsWorkspace from './components/ReportsWorkspace';
 import WorkspaceRecovery from './components/WorkspaceRecovery';
+
+const ClaimsWorkspace = lazy(() => import('./components/ClaimsWorkspace'));
 
 function currentRoute() {
   return {
@@ -136,7 +138,10 @@ function App() {
       case 'reports': return <ReportsWorkspace />;
       case 'member': return <MemberWorkspace />;
       case 'review': return <ActivityReviewWorkspace />;
-      case 'forecast': return <PlanAheadWorkspace />;
+      case 'forecast': return <PlanAheadWorkspace openClaim={id => openItem('claims', id)} />;
+      case 'claims': return <Suspense fallback={<p>Loading claims…</p>}>
+        <ClaimsWorkspace initialId={route.planId} openPlan={id => openItem('plans', id)} />
+      </Suspense>;
       case 'payroll': return <PayrollWorkspace openPlan={id => openItem('plans', id)} />;
       case 'budget': return <BudgetWorkspace />;
       case 'goals': return <GoalsWorkspace openBills={() => openItem('forecast')} />;

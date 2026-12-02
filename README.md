@@ -18,6 +18,8 @@ Open **Overview → Money position** for the current position. Use the [workspac
 
 **Plan ahead** maintains recurring bills and expected income, reviews explicit payment matches and explains six-month household/account cash risk. Existing dated/manual plans remain available separately. [Schedules, payroll, CSV updates and recovery](product/stories/recurring-bills.md).
 
+**Planning → Claims & reimbursements** tracks submitted expenses, partial approvals and the reviewed bank receipts that settle them. [Claims walkthrough](product/stories/reimbursements.md).
+
 **Planning → Pay & pension** lets an editor review a payslip, match the bank deposit and save a dated Irish pension comparison to Financial plans. [Payslip setup and walkthrough](product/stories/pay-and-pension.md).
 
 ## OKF Knowledge Model

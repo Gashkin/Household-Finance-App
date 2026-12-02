@@ -1,0 +1,57 @@
+{
+  "work_id": "GBD-45",
+  "page_id": "428d3419-fef0-8195-a46e-ff58f96302ba",
+  "branch": "story/45-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/claims/ClaimService.java",
+      "contains": [
+        "verifyEvidence",
+        "validateRecovered"
+      ]
+    },
+    {
+      "path": "backend/src/main/resources/db/migration/V9__claim_revisions.sql",
+      "contains": [
+        "claim_revisions"
+      ]
+    },
+    {
+      "path": "frontend/src/components/ClaimsWorkspace.tsx",
+      "contains": [
+        "Claim history"
+      ]
+    },
+    {
+      "path": "frontend/src/components/ClaimOutlook.tsx",
+      "contains": [
+        "Expected reimbursements"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/claims/ClaimJourneyTest.java",
+      "contains": [
+        "concurrentClaimsCannotBothSpendTheSameReceiptCapacity"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/workspace/ClaimRecoveryTest.java",
+      "contains": [
+        "restore"
+      ]
+    },
+    {
+      "path": "frontend/e2e/claims.spec.ts",
+      "contains": [
+        "match a reviewed receipt"
+      ]
+    },
+    {
+      "path": "product/stories/reimbursements.md",
+      "contains": [
+        "\u20ac120",
+        "\u20ac80"
+      ]
+    }
+  ]
+}

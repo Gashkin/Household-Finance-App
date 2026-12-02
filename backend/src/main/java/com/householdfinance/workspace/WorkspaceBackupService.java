@@ -1,5 +1,6 @@
 package com.householdfinance.workspace;
 
+import com.householdfinance.claims.ClaimService;
 import com.householdfinance.ledger.CategoryAllocations;
 import com.fasterxml.jackson.databind.*;
 import java.sql.*;
@@ -30,7 +31,8 @@ public class WorkspaceBackupService {
     static final List<String> EMAIL_TABLES = List.of("REVIEW_EMAIL_PREFERENCES", "REVIEW_EMAIL_DELIVERIES");
     static final List<String> V10_TABLES = java.util.stream.Stream.concat(V8_TABLES.stream(), EMAIL_TABLES.stream()).toList();
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
+    static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -49,6 +51,7 @@ public class WorkspaceBackupService {
         result.put("LEDGER_REVIEW_RECORDS",jdbc.queryForObject("SELECT COUNT(*) FROM LEDGER_REVIEW_RECORDS",Long.class));
         for (String table : CONTRACT_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         for (String table : PAYROLL_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
+        result.put("CLAIM_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM CLAIM_REVISIONS", Long.class));
         return result;
     }
     private List<String> columns(String table) {
@@ -106,7 +109,7 @@ public class WorkspaceBackupService {
             });
             tables.put(table, new TableData(cols, rows));
         }
-        return new Archive(11, Instant.now().toString(), tables);
+        return new Archive(12, Instant.now().toString(), tables);
     }
     private byte[] encodeSnapshot() {
         byte[] plain;
@@ -152,8 +155,21 @@ public class WorkspaceBackupService {
         try { archive = json.readValue(plain,Archive.class); }
         catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
         finally { Arrays.fill(plain,(byte)0); }
-        if (archive==null || archive.version()<1 || archive.version()>11 || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
-        List<String> restoreTables = archive.version()==1 ? V1_TABLES : archive.version()==2 ? V2_TABLES : archive.version()==3 ? V3_TABLES : archive.version()==4 ? TABLES : archive.version()==5 ? V5_TABLES : archive.version()==6 ? V6_TABLES : archive.version()==7 ? V7_TABLES : archive.version()==8 ? V8_TABLES : archive.version()<=10 ? V10_TABLES : ALL_TABLES;
+        if (archive==null || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
+        List<String> restoreTables = switch (archive.version()) {
+            case 1 -> V1_TABLES;
+            case 2 -> V2_TABLES;
+            case 3 -> V3_TABLES;
+            case 4 -> TABLES;
+            case 5 -> V5_TABLES;
+            case 6 -> V6_TABLES;
+            case 7 -> V7_TABLES;
+            case 8 -> V8_TABLES;
+            case 9, 10 -> V10_TABLES;
+            case 11 -> V11_TABLES;
+            case 12 -> ALL_TABLES;
+            default -> throw new IllegalArgumentException("Unsupported backup version");
+        };
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
         var currentOwner=jdbc.queryForList("SELECT CREDENTIAL FROM HOUSEHOLD_USERS WHERE ID='owner'");
         try { Instant.parse(archive.createdAt()); } catch (Exception e) { throw new IllegalArgumentException("Invalid backup timestamp"); }
@@ -224,6 +240,7 @@ public class WorkspaceBackupService {
             com.householdfinance.payroll.PayrollService.validateRestored(jdbc);
             com.householdfinance.payroll.PayrollExtraction.validateRestored(jdbc);
         }
+        if (archive.version() >= 12) ClaimService.validateRecovered(jdbc, json);
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");
