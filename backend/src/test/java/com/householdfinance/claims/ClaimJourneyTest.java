@@ -1,6 +1,8 @@
 package com.householdfinance.claims;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.householdfinance.access.AccessContext;
@@ -27,16 +29,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @SpringBootTest(properties = {"workspace.password=synthetic-claims-password",
     "spring.datasource.url=jdbc:h2:mem:claim-journey;DB_CLOSE_DELAY=-1"})
+@AutoConfigureMockMvc(addFilters = false)
 @ExtendWith(OwnerFixture.class)
 class ClaimJourneyTest {
   private static final LocalDate DATE = LocalDate.of(2026, 1, 15);
   private static final String REASON = "Synthetic reviewed activity";
   @Autowired ClaimService claims;
+  @Autowired MockMvc http;
   @Autowired LedgerService ledger;
   @Autowired ActivityReviewService reviews;
   @Autowired WorkspaceBackupService backup;
@@ -205,6 +211,57 @@ class ClaimJourneyTest {
     assertEquals(5_000L, claim(id).receivedMinor());
   }
 
+  private void assertNeedsReview(Claim claim) throws Exception {
+    var body = http.perform(get("/api/claims")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+    var response = json.readTree(body).required("claims").required(0);
+    assertAll(() -> assertTrue(claim.stale()),
+        () -> assertEquals(claim.id(), response.required("id").asText()),
+        () -> assertEquals("NEEDS_REVIEW", response.required("settlement").asText()),
+        () -> assertTrue(response.required("receivedMinor").isNull()),
+        () -> assertTrue(response.required("outstandingMinor").isNull()),
+        () -> assertTrue(response.required("disallowedMinor").isNull()),
+        () -> assertNull(claim.history().getLast().receivedMinor()),
+        () -> assertEquals(0, claim.uncertainMinor()));
+  }
+
+  @Test void staleExpenseWithCurrentReceiptWithholdsSettlementUntilEvidenceIsReconfirmed() throws Exception {
+    var expense = entry("Purchase", "-120.00");
+    var receipt = entry("Current receipt", "50.00");
+    var id = uuid();
+    var allocated = List.of(use(receipt, 5_000));
+    claims.save(save(id, 0, "APPROVED", 8_000L, List.of(ref(expense)), allocated));
+    db.update("update ledger_entries set description=? where id=?", "Corrected purchase label", expense);
+    var stale = claim(id);
+    assertNeedsReview(stale);
+    assertEquals(allocated, stale.receipts());
+    var memo = claims.outlook().getFirst();
+    assertTrue(memo.stale());
+    assertEquals(0L, memo.uncertainMinor());
+    claims.save(save(id, 1, "APPROVED", 8_000L, List.of(ref(expense)), allocated));
+    totals(id, 5_000, 3_000, 3_000, 4_000, "PARTIALLY_RECEIVED");
+  }
+
+  @Test void onlyCreditsLinkedToTheOriginalPurchaseCanSettleClaimsOnDebtAccounts() {
+    account = ledger.create(new LedgerService.AccountInput("Synthetic card", "DEBT", DATE, "0.00", REASON)).id();
+    var purchase = entry("Card purchase", "-120.00");
+    var payment = entry("Ordinary card payment", "80.00");
+    var refund = entry("Merchant refund", "50.00");
+    assertTrue(claims.workspace().sources().stream().noneMatch(s -> s.id().equals(payment) || s.id().equals(refund)));
+    var id = uuid();
+    var purchaseRefs = List.of(ref(purchase));
+    var cardPayment = new Allocation(payment, "0".repeat(64), 8_000L);
+    assertConflict(() -> claims.save(save(id, 0, "APPROVED", 8_000L, purchaseRefs, List.of(cardPayment))));
+    assertTrue(claims.workspace().claims().isEmpty());
+
+    reviews.link(refund, new ActivityReviewService.Link(accountRevision(), purchase, accountRevision(), "REFUND", REASON));
+    var credit = use(refund, 5_000);
+    assertThrows(IllegalArgumentException.class, () -> claims.save(save(id, 0, "APPROVED", 8_000L, List.of(), List.of(credit))));
+    var bank = ledger.position(DATE);
+    claims.save(save(id, 0, "APPROVED", 8_000L, List.of(ref(purchase)), List.of(credit)));
+    totals(id, 5_000, 3_000, 3_000, 4_000, "PARTIALLY_RECEIVED");
+    assertEquals(bank, ledger.position(DATE));
+  }
+
   @Test void concurrentClaimsCannotBothSpendTheSameReceiptCapacity() throws Exception {
     var receipt = entry("Synthetic contested receipt", "80.00");
     var allocation = use(receipt, 8_000);
@@ -251,7 +308,7 @@ class ClaimJourneyTest {
     db.update("update ledger_entries set status='VOID' where id=?", receipt);
     var stale = claim(id);
     assertTrue(stale.stale());
-    assertEquals(0L, stale.receivedMinor());
+    assertNeedsReview(stale);
     assertFalse(json.writeValueAsString(stale).contains(label));
     assertFalse(json.writeValueAsString(stale).contains(receipt));
     assertEquals(0L, stale.uncertainMinor());

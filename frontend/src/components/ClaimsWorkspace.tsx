@@ -3,6 +3,10 @@ import { ClaimError, decisions, loadClaims, payerTypes, settlements, type Claim,
 import { money } from '../domain/money';
 import ClaimEditor, { sourceLabel } from './ClaimEditor';
 
+function evidenceAmount(minor: number | null) {
+  return minor == null ? 'Review evidence' : money(minor);
+}
+
 function ClaimDetail({ claim, workspace, edit, openPlan }: {
   claim: Claim; workspace: Workspace; edit: () => void; openPlan: (id?: string) => void;
 }) {
@@ -15,9 +19,9 @@ function ClaimDetail({ claim, workspace, edit, openPlan }: {
     <dl className="payroll-facts">
       <div><dt>Submitted</dt><dd>{money(claim.submittedMinor)}</dd></div>
       <div><dt>Approved</dt><dd>{claim.approvedMinor == null ? 'No approval recorded' : money(claim.approvedMinor)}</dd></div>
-      <div><dt>Disallowed</dt><dd>{money(claim.disallowedMinor)}</dd></div>
-      <div><dt>Received</dt><dd>{money(claim.receivedMinor)}</dd></div>
-      <div><dt>Outstanding</dt><dd>{claim.stale ? 'Review evidence' : money(claim.outstandingMinor)}</dd></div>
+      <div><dt>Disallowed</dt><dd>{evidenceAmount(claim.disallowedMinor)}</dd></div>
+      <div><dt>Received</dt><dd>{evidenceAmount(claim.receivedMinor)}</dd></div>
+      <div><dt>Outstanding</dt><dd>{evidenceAmount(claim.outstandingMinor)}</dd></div>
       <div><dt>Submission date</dt><dd>{claim.submittedDate ?? 'Unsubmitted'}</dd></div>
       <div><dt>Expected receipt date</dt><dd>{claim.expectedDate ?? 'Unscheduled'}</dd></div>
     </dl>
@@ -28,7 +32,7 @@ function ClaimDetail({ claim, workspace, edit, openPlan }: {
       return s && <li key={ref.id}>{sourceLabel(s)}</li>;
     })}</ul>
     <h4>Matched receipts</h4>
-    {!claim.receipts.length && <p>No current receipt matches.</p>}
+    {!claim.receipts.length && <p>{claim.stale ? 'Receipt matches require review.' : 'No current receipt matches.'}</p>}
     <ul>{claim.receipts.map(ref => {
       const s = sources.get(ref.id);
       return s && <li key={ref.id}>{sourceLabel(s)} · Allocated {money(ref.amountMinor)}</li>;
@@ -112,7 +116,7 @@ export default function ClaimsWorkspace({ initialId, openPlan }: { initialId: st
       {workspace && (mode === 'list' ? <>
         {!workspace.claims.length ? <p>No claims yet. Start with a reviewed expense or a manual reference.</p> :
           <label>Choose claim<select value={selected} onChange={e => { select(e.target.value); setMessage(''); }}>
-            {workspace.claims.map(c => <option key={c.id} value={c.id}>{c.payer} · {c.submittedDate ?? 'Undated'} · {money(c.submittedMinor)} · {decisions[c.decision]} · {settlements[c.settlement]}</option>)}
+            {workspace.claims.map(c => <option key={c.id} value={c.id}>{c.payer} · {c.submittedDate ?? 'Undated'} · Submitted {money(c.submittedMinor)} · {decisions[c.decision]} · {settlements[c.settlement]}</option>)}
           </select></label>}
         {claim && <ClaimDetail claim={claim} workspace={workspace} edit={() => { setError(''); setMessage(''); setMode('edit'); }}
           openPlan={id => { select(claim.id); openPlan(id); }}/>}

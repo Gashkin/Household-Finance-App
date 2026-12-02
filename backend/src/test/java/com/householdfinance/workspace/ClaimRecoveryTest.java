@@ -73,7 +73,7 @@ class ClaimRecoveryTest {
   }
 
   @Test void partialReceiptAndHistorySurviveRestartAndEncryptedRestore() throws Exception {
-    byte[] encrypted, brokenHistory, duplicateAllocation, legacy;
+    byte[] encrypted, brokenHistory, duplicateAllocation, inflatedClaim, legacy;
     ClaimService.Save recorded;
     try (var app = open("source")) {
       var ledger = app.getBean(LedgerService.class);
@@ -122,6 +122,20 @@ class ClaimRecoveryTest {
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), doubled));
       duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           12, archive.createdAt(), tables)), PASSPHRASE);
+      var inflated = new ArrayList<List<String>>();
+      for (var original : revisions.rows()) {
+        var row = new ArrayList<>(original);
+        if ("2".equals(row.get(versionColumn))) {
+          int payloadColumn = revisions.columns().indexOf("PAYLOAD");
+          ObjectNode payload = (ObjectNode) json.readTree(row.get(payloadColumn));
+          payload.put("submittedMinor", 12001L); // €120.01 from a single reviewed €120 debit
+          row.set(payloadColumn, json.writeValueAsString(payload));
+        }
+        inflated.add(row);
+      }
+      tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), inflated));
+      inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
+          12, archive.createdAt(), tables)), PASSPHRASE);
       legacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           11, archive.createdAt(), LegacyArchiveFixture.tables(archive, 11))), PASSPHRASE);
     }
@@ -134,6 +148,9 @@ class ClaimRecoveryTest {
       assertThrows(IllegalArgumentException.class, () -> backups.restore(brokenHistory, PASSPHRASE, CONFIRM));
       assertEquals(empty, backups.counts());
       assertThrows(IllegalArgumentException.class, () -> backups.restore(duplicateAllocation, PASSPHRASE, CONFIRM));
+      assertEquals(empty, backups.counts());
+      var overclaim = assertThrows(IllegalArgumentException.class, () -> backups.restore(inflatedClaim, PASSPHRASE, CONFIRM));
+      assertEquals("Claimed amount exceeds the linked expenses", overclaim.getMessage());
       assertEquals(empty, backups.counts());
       assertEquals(2L, backups.restore(encrypted, PASSPHRASE, CONFIRM).get("CLAIM_REVISIONS"));
       verifyPartial(app, recorded);

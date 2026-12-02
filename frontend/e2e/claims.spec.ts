@@ -59,8 +59,8 @@ test('match a reviewed receipt and see only the unpaid reimbursement in cash flo
   await page.getByRole('link', { name: 'Claims & reimbursements' }).click();
   await page.getByRole('button', { name: 'New claim' }).click();
   await page.getByLabel('Payer', { exact: true }).fill('Synthetic insurer');
-  await page.getByLabel('Payer type', { exact: true }).selectOption('INSURER');
-  await page.getByLabel('Decision', { exact: true }).selectOption('APPROVED');
+  await page.getByRole('combobox', { name: 'Payer type', exact: true }).selectOption('INSURER');
+  await page.getByRole('combobox', { name: 'Decision', exact: true }).selectOption('APPROVED');
   await page.getByLabel('Submitted amount (€)').fill('120.00');
   await page.getByLabel('Approved amount (€)').fill('80.00');
   await page.getByLabel('Submission date').fill(day);
@@ -90,6 +90,27 @@ test('match a reviewed receipt and see only the unpaid reimbursement in cash flo
   await expect(page.getByRole('heading', { name: 'Financial plans', exact: true })).toBeVisible();
   expect(await (await api.get('/api/ledger?asOf=' + day)).json()).toEqual(bankBefore);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+
+  // The rejection closes the unpaid balance while the existing receipt stays linked.
+  await page.getByRole('link', { name: 'Claims & reimbursements' }).click();
+  await page.getByRole('button', { name: 'Edit claim' }).click();
+  await page.getByRole('combobox', { name: 'Decision', exact: true }).selectOption('REJECTED');
+  await page.getByRole('button', { name: 'Save claim', exact: true }).click();
+  await expect(fact('Received')).toHaveText('€50.00');
+  await expect(fact('Disallowed')).toHaveText('€70.00');
+  // Once the receipt loses review eligibility, that €70 figure is no longer verifiable.
+  const entries = await (await api.get(activityPath)).json();
+  const linked = entries.find((item: { description: string }) => item.description === receipt);
+  await write(api, '/api/ledger/review/activity/' + linked.id, {
+    revision, categoryId: category.id, state: 'PROVISIONAL', reason: 'Correct receipt classification', offerRule: false,
+  }, 'PUT');
+  await page.getByRole('button', { name: 'Refresh claims' }).click();
+  await expect(page.getByRole('option', { selected: true })).toContainText('Rejected · Settlement needs review');
+  for (const label of ['Received', 'Outstanding', 'Disallowed']) {
+    await expect(fact(label)).toHaveText('Review evidence');
+  }
+  await expect(fact('Submitted')).toHaveText('€120.00');
+  await expect(page.getByRole('article', { name: 'Claim detail' })).not.toContainText('€70.00');
 
   // A role change invalidates the old editor session; signing in as a reader
   // must still deny access to both full evidence and claim updates.

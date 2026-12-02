@@ -36,7 +36,7 @@ public class ClaimService {
     public record Claim(String id, long revision, String payer, String payerType, String manualSource,
             long submittedMinor, Long approvedMinor, LocalDate submittedDate, LocalDate expectedDate,
             String decision, String planId, List<Ref> expenses, List<Allocation> receipts,
-            long receivedMinor, long outstandingMinor, long uncertainMinor, long disallowedMinor,
+            Long receivedMinor, Long outstandingMinor, long uncertainMinor, Long disallowedMinor,
             String settlement, boolean stale, List<History> history) {}
     public record Workspace(List<Claim> claims, List<Source> sources, List<Plan> plans) {}
     public record Outlook(String id, String payer, LocalDate expectedDate, long uncertainMinor, boolean stale, String decision) {}
@@ -152,7 +152,7 @@ public class ClaimService {
             select e.*,a.name as account_name from ledger_entries e join ledger_accounts a on a.id=e.account_id
             where a.owner_id=? and e.kind='ACTIVITY' and e.status='BOOKED' and e.review_state='CONFIRMED'
               and e.amount_minor<>0
-              and ((e.link_type is null and e.linked_entry_id is null)
+              and ((e.link_type is null and e.linked_entry_id is null and (e.amount_minor<0 or a.kind='CASH'))
                     or (e.link_type='REFUND' and e.amount_minor>0 and e.linked_entry_id is not null))
               and not exists (select 1 from ledger_entries r where r.linked_entry_id=e.id
                               and r.link_type='REVERSAL' and r.status<>'VOID')
@@ -246,7 +246,8 @@ public class ClaimService {
             String original = sources.get(a.id()).originalId();
             return original == null || originals.contains(original);
         }).toList();
-        Long received = receipts.size() == s.receipts().size() ? receipts.stream().mapToLong(Allocation::amountMinor).sum() : null;
+        boolean complete = receipts.size() == s.receipts().size() && expenses.size() == s.expenses().size();
+        Long received = complete ? receipts.stream().mapToLong(Allocation::amountMinor).sum() : null;
         return new History(row.revision(),row.recordedAt(),s.decision(),s.submittedMinor(),s.approvedMinor(),received,
                 expenses.size(),receipts.size(),expenses,receipts,s.payer(),s.payerType(),s.manualSource(),
                 s.submittedDate(),s.expectedDate(),s.planId()!=null && plans.contains(s.planId()) ? s.planId() : null);
@@ -256,17 +257,23 @@ public class ClaimService {
         List<History> history = rows.stream().map(row -> history(row,sources,plans)).toList();
         Save s = rows.getLast().value();
         History h = history.getLast();
-        boolean stale = h.expenseCount()!=s.expenses().size() || h.receiptCount()!=s.receipts().size();
-        long received = h.receipts().stream().mapToLong(Allocation::amountMinor).sum();
-        long remaining = entitlement(s)-received;
-        boolean closed = CLOSED.contains(s.decision());
-        long uncertain = closed || "DRAFT".equals(s.decision()) || stale ? 0 : remaining;
-        long disallowed = "REJECTED".equals(s.decision()) ? s.submittedMinor()-received
-                : s.approvedMinor()==null ? 0 : s.submittedMinor()-s.approvedMinor();
-        String settlement = received == 0 ? "UNPAID" : remaining == 0 ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED";
+        Long received = h.receivedMinor();
+        Long outstanding = null;
+        Long disallowed = null;
+        String settlement = "NEEDS_REVIEW";
+        long uncertain = 0;
+        if (received != null) {
+            long remaining = entitlement(s)-received;
+            boolean closed = CLOSED.contains(s.decision());
+            outstanding = closed ? 0L : remaining;
+            if (!closed && !"DRAFT".equals(s.decision())) uncertain = remaining;
+            disallowed = "REJECTED".equals(s.decision()) ? s.submittedMinor()-received
+                    : s.approvedMinor()==null ? 0L : s.submittedMinor()-s.approvedMinor();
+            settlement = received == 0 ? "UNPAID" : remaining == 0 ? "FULLY_RECEIVED" : "PARTIALLY_RECEIVED";
+        }
         return new Claim(s.id(),h.revision(),s.payer(),s.payerType(),s.manualSource(),s.submittedMinor(),s.approvedMinor(),
                 s.submittedDate(),s.expectedDate(),s.decision(),h.planId(),h.expenses(),h.receipts(),received,
-                closed ? 0 : remaining,uncertain,disallowed,settlement,stale,history);
+                outstanding,uncertain,disallowed,settlement,received == null,history);
     }
 
     @Transactional
@@ -301,16 +308,8 @@ public class ClaimService {
     }
 
     private static void verifyEvidence(Save s, Map<String,Source> sources, Map<String,List<Row>> history, Save prior) {
-        Set<String> expenses = new HashSet<>();
-        long cost = 0;
-        for (Ref ref : s.expenses()) {
-            if (!matches(sources,ref.id(),ref.fingerprint()) || sources.get(ref.id()).amountMinor()>=0)
-                conflict("Expense evidence changed or is unavailable. Re-select or remove it");
-            expenses.add(ref.id());
-            // Only need to establish coverage up to the accepted maximum claim.
-            cost = Math.min(MAX_MINOR, cost + Math.min(MAX_MINOR, -sources.get(ref.id()).amountMinor()));
-        }
-        require(s.manualSource()!=null || s.submittedMinor()<=cost, "Claimed amount exceeds the linked expenses");
+        verifyExpenseCoverage(s, sources, false);
+        Set<String> expenses = new HashSet<>(s.expenses().stream().map(Ref::id).toList());
         Map<String,Long> used = new HashMap<>();
         history.forEach((claimId, revisions) -> {
             if (!claimId.equals(s.id())) for (Allocation a : revisions.getLast().value().receipts())
@@ -325,6 +324,24 @@ public class ClaimService {
                 conflict("Receipt amount is already allocated or exceeds the available credit");
         }
         validateClosure(s,prior);
+    }
+
+    private static void verifyExpenseCoverage(Save claim, Map<String,Source> sources, boolean recovering) {
+        long expenseMinor = 0;
+        boolean allCurrent = true;
+        for (Ref ref : claim.expenses()) {
+            if (!matches(sources, ref.id(), ref.fingerprint())) {
+                if (!recovering) conflict("Expense evidence changed or is unavailable. Re-select or remove it");
+                // Changed or removed evidence keeps its historical link. Its original cost cannot be re-proven.
+                allCurrent = false;
+                continue;
+            }
+            long amount = sources.get(ref.id()).amountMinor();
+            require(amount < 0, "Expense evidence must be a reviewed debit");
+            expenseMinor = Math.min(MAX_MINOR, expenseMinor + Math.min(MAX_MINOR, -amount));
+        }
+        require(!allCurrent || claim.manualSource() != null || claim.submittedMinor() <= expenseMinor,
+                "Claimed amount exceeds the linked expenses");
     }
 
     private static void validateClosure(Save s, Save prior) {
@@ -344,6 +361,7 @@ public class ClaimService {
         Map<String,String> planOwners = db.query("select id,owner_id from decision_plans",
                 rs -> { Map<String,String> result = new HashMap<>();
                     while (rs.next()) result.put(rs.getString(1),rs.getString(2)); return result; });
+        Map<String,Map<String,Source>> sourcesByOwner = new HashMap<>();
         Map<String,Map<String,Save>> current = new HashMap<>();
         db.query(ALL_ROWS + " order by owner_id,claim_id,revision", rs -> {
             Save s = decode(mapper,rs.getString("payload"));
@@ -356,6 +374,7 @@ public class ClaimService {
             require(s.id().equals(id) && s.operationId().equals(rs.getString("operation_id"))
                     && s.revision()==revision-1 && s.revision()==(prior==null ? 0 : prior.revision()+1),
                     "Invalid recovered claim revision history");
+            verifyExpenseCoverage(s, sourcesByOwner.computeIfAbsent(owner, key -> sources(db, key)), true);
             validateClosure(s,prior);
             for (Ref ref : s.expenses()) validateOwner(evidenceOwners,ref.id(),owner);
             for (Allocation a : s.receipts()) validateOwner(evidenceOwners,a.id(),owner);
@@ -363,14 +382,9 @@ public class ClaimService {
             ownerClaims.put(id,s);
         });
         current.forEach((owner, claims) -> {
-            Map<String,Source> eligible = sources(db,owner);
+            Map<String,Source> eligible = sourcesByOwner.get(owner);
             Map<String,Long> used = new HashMap<>();
             for (Save claim : claims.values()) {
-                for (Ref ref : claim.expenses()) {
-                    if (matches(eligible,ref.id(),ref.fingerprint())) {
-                        require(eligible.get(ref.id()).amountMinor()<0, "Invalid recovered claim expense");
-                    }
-                }
                 for (Allocation a : claim.receipts()) {
                     if (!matches(eligible,a.id(),a.fingerprint())) continue;
                     Source source = eligible.get(a.id());

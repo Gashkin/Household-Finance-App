@@ -4,7 +4,7 @@ export const decisions = {
 } as const;
 export const payerTypes = { EMPLOYER: 'Employer', INSURER: 'Insurer', MERCHANT: 'Merchant' } as const;
 export const settlements = {
-  UNPAID: 'Unpaid', PARTIALLY_RECEIVED: 'Partially received', FULLY_RECEIVED: 'Fully received',
+  NEEDS_REVIEW: 'Settlement needs review', UNPAID: 'Unpaid', PARTIALLY_RECEIVED: 'Partially received', FULLY_RECEIVED: 'Fully received',
 } as const;
 
 export type EvidenceRef = { id: string; fingerprint: string };
@@ -19,7 +19,7 @@ export type ClaimFields = {
   planId: string | null; expenses: EvidenceRef[]; receipts: Allocation[];
 };
 export type Claim = ClaimFields & {
-  receivedMinor: number; outstandingMinor: number; uncertainMinor: number; disallowedMinor: number;
+  receivedMinor: number | null; outstandingMinor: number | null; uncertainMinor: number; disallowedMinor: number | null;
   settlement: keyof typeof settlements; stale: boolean;
   history: (Omit<ClaimFields, 'id'> & {
     recordedAt: string; receivedMinor: number | null; expenseCount: number; receiptCount: number;
