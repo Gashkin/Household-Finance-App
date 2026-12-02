@@ -11,8 +11,9 @@ async function write(request: APIRequestContext, path: string, data: unknown, me
 }
 
 test.beforeEach(unlockFixture);
-test.afterEach(async ({ page }) => {
+test.afterEach(async ({ page, request }) => {
   await page.request.post('/api/workspace/lock', { headers });
+  await request.post('/api/workspace/lock', { headers });
 });
 
 test('match a reviewed receipt and see only the unpaid reimbursement in cash flow', async ({ page, request }, info) => {
