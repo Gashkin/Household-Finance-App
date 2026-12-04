@@ -215,13 +215,30 @@ class HouseholdAccessTest {
     var a=share(account(owner,"Shared source to withdraw","100.00"),true);String id=a.path("id").asText();
     invoke("POST","/api/ledger/accounts/"+id+"/reconcile?asOf="+today,owner,Map.of("revision",a.path("revision").asLong(),"statementEuro","100.00","source","Synthetic statement","commit",true,"acceptAdjustment",false),200);
     Cookie c=enrol("derived","EDITOR");
-    var forecast=Map.of("revision",0,"name","Shared derived plan","baseline",Map.of("mode","LEDGER","date",today),"endDate",LocalDate.parse(today).plusDays(7).toString(),"reserveEuro","0","events",List.of(),"acknowledged",true);
+    String futureId=UUID.randomUUID().toString();
+    var future=Map.of("id",futureId,"label","Future synthetic expense","date",LocalDate.parse(today).plusDays(1).toString(),
+        "direction","EXPENSE","certainty","EXPECTED","source","Synthetic expectation","amountEuro","5");
+    var forecast=Map.of("revision",0,"name","Shared derived plan","baseline",Map.of("mode","LEDGER","date",today),"endDate",LocalDate.parse(today).plusDays(7).toString(),"reserveEuro","0","events",List.of(future),"acknowledged",true);
     invoke("POST","/api/forecast",c,forecast,200);
+    String alternativeId=UUID.randomUUID().toString();
+    String alternatives="/api/forecast/alternatives";
+    var saved=invoke("POST",alternatives,c,Map.of("id",alternativeId,"revision",0,"basis","FORECAST",
+        "name","Alternative timing","assumptions",List.of(Map.of("action","CANCEL","target",futureId))),200);
+    assertEquals(10000,saved.path("comparison").path("scenario").path("closingMinor").asInt());
     var snapshot=invoke("POST","/api/ledger/publish",c,Map.of("requestId",UUID.randomUUID().toString(),"asOf",today,"revisions",Map.of(id,a.path("revision").asLong()),"reserveEuro","0","commitments",List.of(),"acknowledged",true),200);
     var debt=Map.of("balanceMinor",1000,"annualRatePercent","0","monthlyPaymentMinor",100,"extraPaymentMinor",0,"liquidCashMinor",10000,"minimumReserveMinor",0,"cashPositionSnapshotId",snapshot.path("id").asText());
     var plan=invoke("POST","/api/plans/from-debt",c,debt,200);
     share(a,false);c=login("derived",MEMBER);
     var hidden=invoke("GET","/api/forecast",c,null,200);assertTrue(hidden.path("plan").isNull());assertEquals(1,hidden.path("hiddenPlanRevision").asLong());assertFalse(hidden.toString().contains("10000"));
+    var lost=invoke("GET",alternatives+"/"+alternativeId,c,null,200);
+    assertTrue(lost.path("comparison").isNull());
+    assertTrue(lost.path("assumptions").get(0).path("target").isNull());
+    assertFalse(lost.toString().contains(futureId));
+    var repaired=invoke("POST",alternatives,c,Map.of("id",alternativeId,"revision",1,"basis","FORECAST",
+        "name","Alternative timing","assumptions",List.of()),200);
+    assertTrue(repaired.path("assumptions").isEmpty());
+    assertTrue(repaired.path("comparison").isNull());
+    invoke("POST",alternatives+"/"+alternativeId+"/delete",c,Map.of("revision",2),200);
     mvc.perform(send("GET","/api/cash-position/latest",c,null)).andExpect(status().isNoContent());assertEquals(0,invoke("GET","/api/plans",c,null,200).size());assertEquals(0,invoke("GET","/api/ledger/history",c,null,200).size());
     mvc.perform(send("GET","/api/plans/"+plan.path("id").asText(),c,null)).andExpect(status().isBadRequest());mvc.perform(send("POST","/api/debt-scenarios/report",c,debt)).andExpect(status().isBadRequest());
     invoke("POST","/api/forecast",c,Map.of("revision",1,"name","Replacement personal evidence","baseline",Map.of("mode","MANUAL","date",today,"cashEuro","2.00","pendingEuro","0","source","Synthetic new evidence"),"endDate",LocalDate.parse(today).plusDays(7).toString(),"reserveEuro","0","events",List.of(),"acknowledged",true),200);

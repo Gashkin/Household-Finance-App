@@ -13,6 +13,7 @@ public final class LegacyArchiveFixture {
       case 7->WorkspaceBackupService.V7_TABLES;
       case 8->WorkspaceBackupService.V8_TABLES;
       case 9,10->WorkspaceBackupService.V10_TABLES;
+      case 11->WorkspaceBackupService.V11_TABLES;
       default->throw new IllegalArgumentException("Expected a legacy backup version");
     };
     Map<String,WorkspaceBackupService.TableData> result=new LinkedHashMap<>();

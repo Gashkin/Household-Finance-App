@@ -542,7 +542,7 @@ public class ForecastService {
         view);
   }
 
-  private Projection projection(Stored stored, List<Event> events, boolean includeUncertain) {
+  Projection projection(Stored stored, List<Event> events, boolean includeUncertain) {
     long balance = add(stored.baseline().cashMinor(), -stored.baseline().pendingMinor()),
         start = balance,
         low = balance,

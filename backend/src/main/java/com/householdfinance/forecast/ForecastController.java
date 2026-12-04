@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/forecast")
 public class ForecastController {
   private final ForecastService service;
+  private final AlternativeService alternatives;
   private final ObjectMapper json;
 
-  public ForecastController(ForecastService service, ObjectMapper mapper) {
+  public ForecastController(ForecastService service, ObjectMapper mapper, AlternativeService alternatives) {
     this.service = service;
+    this.alternatives = alternatives;
     json =
         mapper
             .copy()
@@ -62,6 +64,35 @@ public class ForecastController {
   @PostMapping("/compare")
   public ForecastService.Comparison compare(HttpServletRequest request) throws IOException {
     return service.compare(body(request, ForecastService.WhatIf.class));
+  }
+
+  @GetMapping("/alternatives")
+  public List<AlternativeService.Item> alternatives() {
+    return alternatives.list();
+  }
+
+  @GetMapping("/alternatives/sources")
+  public AlternativeCalculator.Sources sources(@RequestParam("basis") String basis) {
+    return alternatives.sources(basis);
+  }
+
+  @GetMapping("/alternatives/{id}")
+  public AlternativeService.Detail alternative(@PathVariable("id") String id) {
+    return alternatives.open(id);
+  }
+
+  @PostMapping("/alternatives")
+  public AlternativeService.Detail saveAlternative(HttpServletRequest request) throws IOException {
+    return alternatives.save(body(request, AlternativeService.Input.class));
+  }
+
+  public record ExpectedRevision(Long revision) {}
+
+  @PostMapping("/alternatives/{id}/delete")
+  public Map<String, Boolean> deleteAlternative(@PathVariable("id") String id, HttpServletRequest request)
+      throws IOException {
+    alternatives.delete(id, body(request, ExpectedRevision.class).revision());
+    return Map.of("deleted", true);
   }
 
   @ExceptionHandler({IllegalArgumentException.class, java.time.DateTimeException.class})
