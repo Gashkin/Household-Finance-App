@@ -1,11 +1,43 @@
-import { test, expect, devices, type Page, type APIResponse } from '@playwright/test';
+import { test, expect, devices, type Page, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { openWorkspace } from './workspace-navigation';
-import { PASSWORD, unlockFixture } from './workspace-helper';
+import { PASSWORD } from './workspace-helper';
 import { dateInputOffset } from '../src/domain/dates';
 
 test.use({ extraHTTPHeaders: { 'X-Workspace-Request': '1' } });
-test.beforeEach(unlockFixture);
-test.afterEach(async ({ page }) => { await page.request.post('/api/workspace/lock'); });
+const editorPassword = 'synthetic-alternative-browser-editor';
+
+async function checked(response: APIResponse) {
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return response.json();
+}
+
+async function signIn(api: APIRequestContext, username: string, password = editorPassword) {
+  const response = await api.post('/api/workspace/unlock', {data:{username,password}});
+  expect(response.status(), await response.text()).toBe(204);
+}
+
+async function editorSession(owner: APIRequestContext, api: APIRequestContext, username: string) {
+  const users = await checked(await owner.get('/api/access/users'));
+  if (!users.some((user:{username:string}) => user.username === username)) {
+    const invitation = await checked(await owner.post('/api/access/invitations',{data:{username}}));
+    await checked(await owner.post('/api/access/accept',{data:{code:invitation.code,password:editorPassword,accepted:true}}));
+    const enrolled = await checked(await owner.get('/api/access/users'));
+    const user = enrolled.find((item:{username:string}) => item.username === username);
+    await checked(await owner.put('/api/access/users/'+user.id,{data:{revision:user.revision,roles:['EDITOR'],state:'ACTIVE'}}));
+  }
+  await signIn(api, username);
+}
+
+test.beforeEach(async ({page,request}, info) => {
+  await signIn(request, 'owner', PASSWORD);
+  // The transient database is shared by the suite. Two editor fixtures per
+  // device profile keep the owner's account quota and saved forecast intact.
+  await editorSession(request, page.request, 'alternative-planner-'+info.project.name);
+});
+test.afterEach(async ({page,request}) => {
+  await page.request.post('/api/workspace/lock');
+  await request.post('/api/workspace/lock');
+});
 
 async function alternatives(page: Page) {
   await page.goto('/');
@@ -117,30 +149,18 @@ test('fixed and relative account positions follow their distinct saved assumptio
 });
 
 test('override a commitment occurrence and repair a forecast after its shared account becomes private',
-  async ({page, browser, baseURL}, info) => {
+  async ({page, browser, baseURL, request}, info) => {
   const suffix = crypto.randomUUID().slice(0, 8);
-  const username = 'alt-' + suffix, password = 'synthetic-alternative-editor';
+  const username = 'alternative-source-'+info.project.name;
+  const planner = 'alternative-planner-'+info.project.name;
   const day = (await (await page.request.get('/api/forecast')).json()).today;
   const due = dateInputOffset(day, 1), later = dateInputOffset(day, 3);
   const device = info.project.name === 'mobile' ? devices['iPhone 13'] : devices['Desktop Chrome'];
   const editorContext = await browser.newContext({...device, baseURL, extraHTTPHeaders:{'X-Workspace-Request':'1'}});
   const editor = await editorContext.newPage();
   const api = editor.request;
-  async function checked(response: APIResponse) {
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return response.json();
-  }
-  async function ownerSignIn() {
-    const response = await page.request.post('/api/workspace/unlock', {data:{username:'owner', password:PASSWORD}});
-    expect(response.status(), await response.text()).toBe(204);
-  }
   try {
-    const invitation = await checked(await page.request.post('/api/access/invitations',{data:{username}}));
-    await checked(await page.request.post('/api/access/accept',{data:{code:invitation.code,password,accepted:true}}));
-    const users = await checked(await page.request.get('/api/access/users'));
-    const user = users.find((item:{username:string}) => item.username === username);
-    await checked(await page.request.put('/api/access/users/'+user.id,{data:{revision:user.revision,roles:['EDITOR'],state:'ACTIVE'}}));
-    expect((await api.post('/api/workspace/unlock',{data:{username,password}})).status()).toBe(204);
+    await editorSession(request,api,username);
     const account = await checked(await api.post('/api/ledger/accounts',{data:{
       name:'Private test source '+suffix,kind:'CASH',openingDate:day,openingEuro:'100',source:'Synthetic statement',
     }}));
@@ -194,7 +214,7 @@ test('override a commitment occurrence and repair a forecast after its shared ac
       await checked(await api.post(accountPath+'/reconcile?asOf='+day,{data:{
         revision:shared.revision,statementEuro:'100',source:'Synthetic shared statement',commit:true,acceptAdjustment:false,
       }}));
-      await ownerSignIn();
+      await signIn(page.request,planner);
       const prior = await checked(await page.request.get('/api/forecast'));
       const id = crypto.randomUUID(), sensitiveLabel = 'Restricted renewal '+suffix;
       await checked(await page.request.post('/api/forecast',{data:{
@@ -218,7 +238,7 @@ test('override a commitment occurrence and repair a forecast after its shared ac
       const accounts = (await checked(await api.get('/api/ledger?asOf='+day))).accounts;
       const current = accounts.find((row:{id:string}) => row.id===account.id);
       await checked(await api.put(accountPath+'/sharing',{data:{revision:current.revision,shared:false}}));
-      await ownerSignIn();
+      await signIn(page.request,planner);
       expect((await page.request.get(accountPath+'/activity')).ok()).toBeFalsy();
       const reopened = await alternatives(page);
       await reopened.getByLabel('Open an alternative').selectOption(alternativeId);
@@ -238,5 +258,8 @@ test('override a commitment occurrence and repair a forecast after its shared ac
       const list = await checked(await page.request.get('/api/forecast/alternatives'));
       expect(list.some((item:{id:string})=>item.id===alternativeId)).toBe(false);
     });
-  } finally { await editorContext.close(); }
+  } finally {
+    await api.post('/api/workspace/lock');
+    await editorContext.close();
+  }
 });
