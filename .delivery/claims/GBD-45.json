@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-45",
+  "page_id": "428d3419-fef0-8195-a46e-ff58f96302ba",
+  "branch": "story/45-delivery",
+  "token": "https://github.com/Gashkin/Household-Finance-App/pull/49",
+  "claimed_at": "2026-12-02T08:03:01Z",
+  "base_sha": "f01e4a1823e9c0a0eaa43d0ec0d85f54e166f5eb",
+  "history": [
+    {
+      "event": "claim",
+      "method": "Canonical branch reserved before implementation. This record identifies the same reservation by its public opening PR URL, effective at PR creation."
+    }
+  ]
+}

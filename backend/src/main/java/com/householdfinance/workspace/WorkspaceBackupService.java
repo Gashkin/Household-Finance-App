@@ -1,5 +1,6 @@
 package com.householdfinance.workspace;
 
+import com.householdfinance.claims.ClaimService;
 import com.householdfinance.ledger.CategoryAllocations;
 import com.householdfinance.forecast.AlternativeCalculator;
 import com.fasterxml.jackson.databind.*;
@@ -32,9 +33,10 @@ public class WorkspaceBackupService {
     static final List<String> V10_TABLES = java.util.stream.Stream.concat(V8_TABLES.stream(), EMAIL_TABLES.stream()).toList();
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
     static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
-    // Format 12 was allocated to another story. A backup must have an unambiguous schema.
-    static final int CURRENT_FORMAT = 13;
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
+    // Keep the scenario-only format readable and give the extended schema its own version.
+    static final int CURRENT_FORMAT = 15;
+    static final List<String> V13_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -53,6 +55,7 @@ public class WorkspaceBackupService {
         result.put("LEDGER_REVIEW_RECORDS",jdbc.queryForObject("SELECT COUNT(*) FROM LEDGER_REVIEW_RECORDS",Long.class));
         for (String table : CONTRACT_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         for (String table : PAYROLL_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
+        result.put("CLAIM_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM CLAIM_REVISIONS", Long.class));
         result.put("FORECAST_ALTERNATIVES", jdbc.queryForObject("SELECT COUNT(*) FROM FORECAST_ALTERNATIVES", Long.class));
         return result;
     }
@@ -170,6 +173,7 @@ public class WorkspaceBackupService {
             case 8 -> V8_TABLES;
             case 9, 10 -> V10_TABLES;
             case 11 -> V11_TABLES;
+            case 13 -> V13_TABLES;
             case CURRENT_FORMAT -> ALL_TABLES;
             default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
@@ -243,6 +247,7 @@ public class WorkspaceBackupService {
             com.householdfinance.payroll.PayrollService.validateRestored(jdbc);
             com.householdfinance.payroll.PayrollExtraction.validateRestored(jdbc);
         }
+        if (archive.version() == 15) ClaimService.validateRecovered(jdbc, json);
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");
@@ -323,7 +328,7 @@ public class WorkspaceBackupService {
             catch(RuntimeException e){throw new IllegalArgumentException("Invalid recovery identity revision");}
             if(id.equals("owner") && !name.equals("owner"))throw new IllegalArgumentException("Invalid recovery custodian");
         }
-        if (archive.version() == CURRENT_FORMAT)
+        if (archive.version() >= 13)
             validateAlternatives(archive.tables().get("FORECAST_ALTERNATIVES"), ids);
         if(ids.isEmpty())ids.add("owner"); // Older direct-service archives contained no login catalogue.
         if(archive.version()>=6){

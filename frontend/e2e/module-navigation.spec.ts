@@ -21,7 +21,7 @@ test('module links support keyboard navigation, direct links, refresh and histor
   await expect(page).toHaveURL(/\/workspaces\/planning\/forecast$/);
   await expect(page.getByRole('main')).toBeFocused();
   const pages = page.getByRole('navigation', { name: 'Planning pages', exact: true });
-  await expect(pages.getByRole('link')).toHaveText(['Plan ahead', 'Budgets & allocations', 'Goals & irregular costs', 'Financial plans', 'Contracts & subscriptions', 'Pay & pension']);
+  await expect(pages.getByRole('link')).toHaveText(['Plan ahead', 'Budgets & allocations', 'Goals & irregular costs', 'Financial plans', 'Contracts & subscriptions', 'Claims & reimbursements', 'Pay & pension']);
   await pages.getByRole('link', { name: 'Financial plans', exact: true }).click();
   await expect(page).toHaveURL(/\/workspaces\/planning\/plans$/);
   await expect(page.getByRole('heading', { name: 'Financial plans', exact: true })).toBeVisible();
