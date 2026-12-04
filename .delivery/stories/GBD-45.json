@@ -11,7 +11,7 @@
       ]
     },
     {
-      "path": "backend/src/main/resources/db/migration/V9__claim_revisions.sql",
+      "path": "backend/src/main/resources/db/migration/V12__claim_revisions.sql",
       "contains": [
         "claim_revisions"
       ]
