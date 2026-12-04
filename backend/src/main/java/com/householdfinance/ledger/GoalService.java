@@ -43,6 +43,13 @@ public class GoalService {
   private String encode(Object o){try{return json.writeValueAsString(o);}catch(Exception e){throw new IllegalStateException("Cannot encode goals",e);}}
   private String digest(Object o){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encode(o).getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
   private String stateId(){return UUID.nameUUIDFromBytes((AccessContext.userId()+":goals").getBytes(StandardCharsets.UTF_8)).toString();}
+  void addAccountReferences(Map<String,List<String>> links) {
+    for (var goal : read().goals()) {
+      if (!goal.cancelled() && goal.savingsAccountId() != null)
+        links.computeIfAbsent(goal.savingsAccountId(), key -> new ArrayList<>()).add("Savings goal: " + goal.name());
+    }
+  }
+
   private State read(){AccessContext.requireRead();var r=records.findById(stateId()).orElse(null);if(r==null)return new State(0,List.of(),Map.of());
     check(AccessContext.owns(r.ownerId)&&r.kind.equals("GOALS"),"Invalid goals ownership");try{return json.readValue(r.payload,State.class);}catch(Exception e){throw new IllegalStateException("Invalid saved goals; restore a verified backup",e);}}
   private long money(String s){long n=LedgerService.money(s);check(n>=0&&n<=1_000_000_000_000L,"Use a nonnegative amount within the planning limit");return n;}

@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-25",
+  "page_id": "41ad3419-fef0-81e7-ad0e-d9b9e0eab9f3",
+  "branch": "story/25-delivery",
+  "token": "claim-token:gbd25-8c392cb1-135d-4166-9cd7-96a515c54e4c",
+  "claimed_at": "2026-12-01T18:11:33+00:00",
+  "base_sha": "f01e4a1823e9c0a0eaa43d0ec0d85f54e166f5eb",
+  "history": [
+    {
+      "event": "claim",
+      "method": "Create-only canonical branch from current main"
+    }
+  ]
+}
