@@ -96,7 +96,7 @@ class ClaimRecoveryTest {
       var json = app.getBean(ObjectMapper.class);
       encrypted = app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
       var archive = json.readValue(BackupCrypto.decrypt(encrypted, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(12, archive.version());
+      assertEquals(15, archive.version());
       var tables = new LinkedHashMap<>(archive.tables());
       var revisions = tables.get("CLAIM_REVISIONS");
       int versionColumn = revisions.columns().indexOf("REVISION");

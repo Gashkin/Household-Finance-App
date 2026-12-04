@@ -2,6 +2,7 @@ package com.householdfinance.workspace;
 
 import com.householdfinance.claims.ClaimService;
 import com.householdfinance.ledger.CategoryAllocations;
+import com.householdfinance.forecast.AlternativeCalculator;
 import com.fasterxml.jackson.databind.*;
 import java.sql.*;
 import java.time.Instant;
@@ -32,7 +33,10 @@ public class WorkspaceBackupService {
     static final List<String> V10_TABLES = java.util.stream.Stream.concat(V8_TABLES.stream(), EMAIL_TABLES.stream()).toList();
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
     static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
+    // Keep the scenario-only format readable and give the extended schema its own version.
+    static final int CURRENT_FORMAT = 15;
+    static final List<String> V13_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -52,6 +56,7 @@ public class WorkspaceBackupService {
         for (String table : CONTRACT_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         for (String table : PAYROLL_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         result.put("CLAIM_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM CLAIM_REVISIONS", Long.class));
+        result.put("FORECAST_ALTERNATIVES", jdbc.queryForObject("SELECT COUNT(*) FROM FORECAST_ALTERNATIVES", Long.class));
         return result;
     }
     private List<String> columns(String table) {
@@ -109,7 +114,7 @@ public class WorkspaceBackupService {
             });
             tables.put(table, new TableData(cols, rows));
         }
-        return new Archive(12, Instant.now().toString(), tables);
+        return new Archive(CURRENT_FORMAT, Instant.now().toString(), tables);
     }
     private byte[] encodeSnapshot() {
         byte[] plain;
@@ -155,7 +160,8 @@ public class WorkspaceBackupService {
         try { archive = json.readValue(plain,Archive.class); }
         catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
         finally { Arrays.fill(plain,(byte)0); }
-        if (archive==null || archive.createdAt()==null || archive.tables()==null) throw new IllegalArgumentException("Incomplete or unsupported backup");
+        if (archive == null || archive.createdAt() == null || archive.tables() == null)
+            throw new IllegalArgumentException("Incomplete or unsupported backup");
         List<String> restoreTables = switch (archive.version()) {
             case 1 -> V1_TABLES;
             case 2 -> V2_TABLES;
@@ -167,8 +173,9 @@ public class WorkspaceBackupService {
             case 8 -> V8_TABLES;
             case 9, 10 -> V10_TABLES;
             case 11 -> V11_TABLES;
-            case 12 -> ALL_TABLES;
-            default -> throw new IllegalArgumentException("Unsupported backup version");
+            case 13 -> V13_TABLES;
+            case CURRENT_FORMAT -> ALL_TABLES;
+            default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
         var currentOwner=jdbc.queryForList("SELECT CREDENTIAL FROM HOUSEHOLD_USERS WHERE ID='owner'");
@@ -240,7 +247,7 @@ public class WorkspaceBackupService {
             com.householdfinance.payroll.PayrollService.validateRestored(jdbc);
             com.householdfinance.payroll.PayrollExtraction.validateRestored(jdbc);
         }
-        if (archive.version() >= 12) ClaimService.validateRecovered(jdbc, json);
+        if (archive.version() == 15) ClaimService.validateRecovered(jdbc, json);
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");
@@ -279,6 +286,30 @@ public class WorkspaceBackupService {
         CategoryAllocations.validateRecovered(allocations,categoryOwners);
     }
 
+    private void validateAlternatives(TableData data, Set<String> owners) {
+        // Treat recovered assumptions exactly like a saved draft. A target may have disappeared
+        // since export; reopening checks live permissions and references before projection.
+        for (var row : data.rows()) {
+            java.util.function.Function<String, String> field = key -> row.get(data.columns().indexOf(key));
+            try {
+                String name = field.apply("NAME");
+                String id = field.apply("ID");
+                if (!owners.contains(field.apply("OWNER_ID")) || !UUID.fromString(id).toString().equals(id)
+                        || Long.parseLong(field.apply("REVISION")) < 1 || name == null || name.isBlank()
+                        || !name.equals(name.strip()) || name.length() > 80 || !field.apply("FINGERPRINT").matches("[a-f0-9]{64}"))
+                    throw new IllegalArgumentException();
+                var assumptions = json.readerForListOf(AlternativeCalculator.Assumption.class)
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                        .with(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                        .<List<AlternativeCalculator.Assumption>>readValue(field.apply("PAYLOAD"));
+                AlternativeCalculator.validate(field.apply("BASIS"), assumptions);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Invalid saved cash-flow alternative in backup");
+            }
+        }
+    }
+
     private void validateIdentities(Archive archive, TableData identities) {
         Set<String> ids=new HashSet<>(), names=new HashSet<>();
         var cols=identities.columns();
@@ -297,6 +328,8 @@ public class WorkspaceBackupService {
             catch(RuntimeException e){throw new IllegalArgumentException("Invalid recovery identity revision");}
             if(id.equals("owner") && !name.equals("owner"))throw new IllegalArgumentException("Invalid recovery custodian");
         }
+        if (archive.version() >= 13)
+            validateAlternatives(archive.tables().get("FORECAST_ALTERNATIVES"), ids);
         if(ids.isEmpty())ids.add("owner"); // Older direct-service archives contained no login catalogue.
         if(archive.version()>=6){
             var members=archive.tables().get("MEMBER_RECORDS");

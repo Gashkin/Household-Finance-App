@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-26",
+  "page_id": "41ad3419-fef0-8143-b969-c04a25604e75",
+  "branch": "story/26-delivery",
+  "token": "claim-token:eb2ae36b-d308-49ac-9ee3-8bb4eb2026a7",
+  "claimed_at": "2026-12-04T00:04:32.961Z",
+  "base_sha": "f01e4a1823e9c0a0eaa43d0ec0d85f54e166f5eb",
+  "history": [
+    {
+      "event": "claim",
+      "at": "2026-12-04T00:04:32.961Z"
+    }
+  ]
+}
