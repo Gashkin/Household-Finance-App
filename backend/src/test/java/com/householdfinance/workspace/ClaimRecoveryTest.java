@@ -104,7 +104,7 @@ class ClaimRecoveryTest {
       assertEquals(1, missingOriginal.size());
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), missingOriginal));
       brokenHistory = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          12, archive.createdAt(), tables)), PASSPHRASE);
+          15, archive.createdAt(), tables)), PASSPHRASE);
       // Keep every revision internally consistent, but forge a second beneficiary for the same €50 receipt.
       var doubled = new ArrayList<>(revisions.rows());
       String otherClaim = UUID.randomUUID().toString();
@@ -121,7 +121,7 @@ class ClaimRecoveryTest {
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), doubled));
       duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          12, archive.createdAt(), tables)), PASSPHRASE);
+          15, archive.createdAt(), tables)), PASSPHRASE);
       var inflated = new ArrayList<List<String>>();
       for (var original : revisions.rows()) {
         var row = new ArrayList<>(original);
@@ -135,7 +135,7 @@ class ClaimRecoveryTest {
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), inflated));
       inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          12, archive.createdAt(), tables)), PASSPHRASE);
+          15, archive.createdAt(), tables)), PASSPHRASE);
       legacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           11, archive.createdAt(), LegacyArchiveFixture.tables(archive, 11))), PASSPHRASE);
     }
