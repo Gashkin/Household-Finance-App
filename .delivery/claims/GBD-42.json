@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-42",
+  "page_id": "423d3419-fef0-815a-9e23-d46617c91f0b",
+  "branch": "story/42-delivery",
+  "token": "work-42-1796026354457-8qar0c277v8",
+  "claimed_at": "2026-11-30T08:12:00Z",
+  "base_sha": "2c34afd4ef32ae4aebba8b9c3236168020345a7c",
+  "history": [
+    {
+      "event": "claim",
+      "method": "Create-only canonical GitHub branch then matching Notion ownership readback."
+    }
+  ]
+}

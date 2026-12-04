@@ -1,0 +1,12 @@
+{
+  "work_id": "GBD-41",
+  "page_id": "423d3419-fef0-81c3-a97b-edf89f323c95",
+  "branch": "story/41-delivery",
+  "artifacts": [
+    { "path": "backend/src/main/java/com/householdfinance/contracts/ProviderGuide.java", "contains": ["Consumer handoff only", "GOOGLE_PLAY", "Opening guidance does not send a request"] },
+    { "path": "backend/src/main/java/com/householdfinance/contracts/ContractsService.java", "contains": ["providerGuide", "input.acknowledged()"] },
+    { "path": "frontend/src/components/ProviderActionGuide.tsx", "contains": ["Who bills this subscription?", "No action has been sent or confirmed by this app."] },
+    { "path": "backend/src/test/java/com/householdfinance/contracts/ContractsJourneyTest.java", "contains": ["providerHandoffRequiresApprovalAndCurrentDecisionWithoutChangingAnyRecords", "providerGuideDeniesOtherUsersAndConfirmedOrUnreviewableTerms"] },
+    { "path": "product/stories/provider-action-guide.md", "contains": ["owner-recorded", "No provider credentials"] }
+  ]
+}

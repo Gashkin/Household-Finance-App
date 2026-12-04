@@ -1,6 +1,7 @@
 package com.householdfinance.ledger;
 
 import jakarta.persistence.*;
+import java.util.List;
 
 @Entity
 @Table(
@@ -9,6 +10,10 @@ import jakarta.persistence.*;
 public class LedgerEntry {
   @Column(length=80) public String reviewedMerchant;
   @Column(length=36) public String categoryId;
+  @Convert(converter = CategoryAllocations.Storage.class)
+  @Column(length = 18000)
+  public List<CategoryAllocations.Line> allocations = List.of();
+  @Column(nullable = false) public long allocationRevision;
   @Column(nullable=false, length=12) public String reviewState = "PROVISIONAL";
   @Column(length=36) public String linkedEntryId;
   @Column(length=16) public String linkType;

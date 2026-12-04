@@ -339,6 +339,19 @@ public class CommitmentService {
     if(o.direction().equals("INCOME")&&!appliesIncome(o,false,false))return o.date().isBefore(today())?"OVERDUE_INCOME_EXCLUDED":"UPSIDE_ONLY";
     return "OUTSTANDING";
   }
+  /** Apply scenario assumptions using the same account and household projection rules. */
+  public Outlook alternativeOutlook(Outlook base, Map<String,Long> openingDeltas, List<Occurrence> events) {
+    long householdOpening = 0;
+    List<CashLine> lines = new ArrayList<>();
+    for (var account : base.accounts()) {
+      long opening = add(account.startingMinor(), openingDeltas.getOrDefault(account.id(), 0L));
+      householdOpening = add(householdOpening, opening);
+      lines.add(project(account.id(), account.name(), opening, base.baseline(), base.end(), events, false, false));
+    }
+    var household = project(null, base.household().name(), householdOpening, base.baseline(), base.end(), events, false, false);
+    return new Outlook(base.baseline(), base.end(), false, base.warnings(), events, household, List.copyOf(lines));
+  }
+
   private CashLine project(String account,String name,long starting,LocalDate baseline,LocalDate end,List<Occurrence> rows,boolean uncertain,boolean cashOnly){
     long balance=starting,low=starting;LocalDate lowDate=baseline,shortfall=balance<0?baseline:null;List<Point> days=new ArrayList<>();
     for(LocalDate date=baseline.plusDays(1);!date.isAfter(end);date=date.plusDays(1)){

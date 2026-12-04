@@ -61,6 +61,8 @@ jobs:
           cache-dependency-path: backend/pom.xml
       - name: Stage built app for single-origin release verification
         run: mkdir -p backend/target/classes/static && cp -r frontend/dist/. backend/target/classes/static/
+      - name: Install local payslip readers for synthetic document tests
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng
       - name: Test and package backend
         working-directory: backend
         run: mvn --settings ../.mvn/settings.xml --batch-mode --no-transfer-progress verify

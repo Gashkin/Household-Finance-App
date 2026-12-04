@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ledger, type Activity, type Position, type Audit } from '../api/ledger';
+import { ledger, type Position, type Audit } from '../api/ledger';
 import LocalSuggestions from './LocalSuggestions';
+import { ActivitySplitEditor, canSplit, SplitRefundLink, type SplitEntry } from './ActivitySplitEditor';
 import { todayInDublin } from '../domain/dates';
 import { money } from '../domain/money';
 
 type Category={id:string;revision:number;name:string;parentId:string|null;retired:boolean;budgetEuro:string};
 type Rule={id:string;revision:number;description:string;categoryId:string;approved:boolean};
-type Entry=Activity&{reviewedMerchant?:string;categoryId:string|null;reviewState:string;linkedEntryId:string|null;linkType:string|null};
-type Item={accountId:string;accountName:string;revision:number;entry:Entry;issues:string[];risk:string;suggestion:{categoryId:string|null;confidence:string;explanation:string}};
+type Item={accountId:string;accountName:string;revision:number;entry:SplitEntry&{reviewedMerchant?:string};issues:string[];risk:string;suggestion:{categoryId:string|null;confidence:string;explanation:string}};
 type Guide={guide:{throughDate:string;unresolved:number;checks:string[];monthSpendingMinor:number;budgetMinor:number;completedReviews:{id:string;payload:string}[]};auditCount:number};
 
 export default function ActivityReviewWorkspace(){
@@ -16,7 +16,11 @@ export default function ActivityReviewWorkspace(){
  const [selected,setSelected]=useState(''),[category,setCategory]=useState(''),[state,setState]=useState('CONFIRMED'),[reason,setReason]=useState(''),[offer,setOffer]=useState(false),[other,setOther]=useState(''),[linkType,setLinkType]=useState('TRANSFER');
  const [editCategory,setEditCategory]=useState(''),[name,setName]=useState(''),[parent,setParent]=useState(''),[budget,setBudget]=useState('0.00'),[retired,setRetired]=useState(false),[merge,setMerge]=useState('');
  const [history,setHistory]=useState<Audit[]>([]),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[ack,setAck]=useState(false);
+ const [splitId,setSplitId]=useState('');
  const current=all.find(i=>i.entry.id===selected);
+ const counterpart=all.find(i=>i.entry.id===other);
+ const allocatedCredit=(linkType==='REFUND'||linkType==='REVERSAL') &&
+   !!current && current.entry.amountMinor>0 && !!counterpart?.entry.allocations.length;
  const generation=useRef(0);
  const categoryVersion=useRef(0);
  const selectedVersion=categoryVersion.current;
@@ -40,7 +44,12 @@ export default function ActivityReviewWorkspace(){
    const v=value as Record<string,unknown>;
    if(v.row)return evidence(v.row)+(v.review?' · '+evidence(v.review):'');
    if(v.result)return 'Through '+v.throughDate+' · '+evidence(v.result);
-   if(v.description&&v.amountMinor!==undefined)return `${v.date} · ${v.description} · ${money(Number(v.amountMinor))} · ${v.status} · ${v.reviewState} · ${label(v.categoryId as string|null)}${v.linkType?' · '+v.linkType:''}`;
+   if(v.description&&v.amountMinor!==undefined){
+     const allocated=Array.isArray(v.allocations)&&v.allocations.length
+       ? v.allocations.map(line=>label(line.categoryId)+' '+money(line.amountMinor)).join(', ')
+       : label(v.categoryId as string|null);
+     return `${v.date} · ${v.description} · ${money(Number(v.amountMinor))} · ${v.status} · ${v.reviewState} · ${allocated}${v.linkType?' · '+v.linkType:''}`;
+   }
    if(v.amountEuro!==undefined)return `${v.date} · ${v.description} · €${v.amountEuro} · ${v.status} · ${v.kind}`;
    if(v.statementMinor!==undefined)return `Statement ${money(Number(v.statementMinor))}; difference ${money(Number(v.differenceMinor))}`;
    if(v.name)return String(v.name)+(v.retired===undefined?'':v.retired?' · Retired':' · Active');
@@ -49,7 +58,7 @@ export default function ActivityReviewWorkspace(){
    if(v.expectedMinor!==undefined)return 'Booked balance '+money(Number(v.expectedMinor));
    return 'Recorded source-backed decision; expand full evidence for its details';
  }
- function choose(i:Item){categoryVersion.current++;setModelPrefill(false);setSelected(i.entry.id);setCategory(i.entry.categoryId||i.suggestion.categoryId||'');setState(i.entry.reviewState==='CONFIRMED'?'CONFIRMED':'PROVISIONAL');setOther(i.entry.linkedEntryId||'');setReason('');setOffer(false);setHistory([]);}
+ function choose(i:Item){setSplitId('');categoryVersion.current++;setModelPrefill(false);setSelected(i.entry.id);setCategory(i.entry.categoryId||i.suggestion.categoryId||'');setState(i.entry.reviewState==='CONFIRMED'?'CONFIRMED':'PROVISIONAL');setOther(i.entry.linkedEntryId||'');setReason('');setOffer(false);setHistory([]);}
  function categoryEdit(c?:Category){setEditCategory(c?.id||'');setName(c?.name||'');setParent(c?.parentId||'');setBudget(c?.budgetEuro||'0.00');setRetired(c?.retired||false);setMerge('');}
  return <section className="activity-review" aria-label="Activity review"><h2>Review &amp; reconcile</h2>
  <p>Resolve source-backed activity, then complete a dated review. Suggestions stay provisional until you confirm them. Transfers and card settlements require both booked sides.</p>
@@ -62,9 +71,15 @@ export default function ActivityReviewWorkspace(){
  <label>Risk filter<select value={risk} onChange={e=>setRisk(e.target.value)}><option value="">All risk levels</option><option>HIGH</option><option>NORMAL</option></select></label>
  <button onClick={()=>run(load,'Review refreshed')}>Refresh review</button></fieldset>
  <p>{items.length} matching activity items. High risk includes unmatched transfers and amounts of €1,000 or more.</p>
- <div className="table-scroll"><table><thead><tr><th>Activity</th><th>Account / amount</th><th>Review</th><th>Action</th></tr></thead><tbody>{items.map(i=><tr key={i.entry.id}><td>{i.entry.date} · {i.entry.description}<br/>{i.entry.reference}</td><td>{i.accountName} · {money(i.entry.amountMinor)}</td><td>{label(i.entry.categoryId)} · {i.entry.reviewState}<br/>{i.risk}: {i.issues.join(', ')||'No open activity issue'}{i.entry.linkType&&<p>{i.entry.linkType} linked</p>}</td><td><button disabled={busy} onClick={()=>choose(i)}>Review {i.entry.description}</button></td></tr>)}</tbody></table></div>
+ <div className="table-scroll"><table><thead><tr><th>Activity</th><th>Account / amount</th><th>Review</th><th>Action</th></tr></thead><tbody>{items.map(i=><tr key={i.entry.id}><td>{i.entry.date} · {i.entry.description}<br/>{i.entry.reference}</td><td>{i.accountName} · {money(i.entry.amountMinor)}</td><td>{i.entry.allocations.length?'Split allocations':label(i.entry.categoryId)} · {i.entry.reviewState}<br/>{i.risk}: {i.issues.join(', ')||'No open activity issue'}{i.entry.linkType&&<p>{i.entry.linkType} linked</p>}</td><td><button disabled={busy} onClick={()=>choose(i)}>Review {i.entry.description}</button></td></tr>)}</tbody></table></div>
  {current&&<fieldset disabled={busy}><legend>Review selected activity</legend><h3>{current.entry.description}</h3>
- {current.entry.reviewedMerchant&&<p>Reviewed merchant: {current.entry.reviewedMerchant}</p>}
+ <p>{current.suggestion.confidence} confidence: {current.suggestion.explanation}</p>
+ {(canSplit(current.entry) || current.entry.allocations.length>0)&&<button type="button"
+   onClick={()=>setSplitId(current.entry.linkedEntryId||current.entry.id)}>
+   {current.entry.linkedEntryId?'Review original split':current.entry.allocations.length?'Review split':'Split purchase'}
+ </button>}
+ {splitId&&<ActivitySplitEditor key={splitId} id={splitId} categories={categories} onSaved={load}/>}
+ {!current.entry.allocations.length&&<> {current.entry.reviewedMerchant&&<p>Reviewed merchant: {current.entry.reviewedMerchant}</p>}
  <LocalSuggestions key={current.entry.id+':'+current.revision} id={current.entry.id} revision={current.revision} applyCategory={id=>{
    if(categoryVersion.current===selectedVersion && generation.current===loadedVersion && !category){
      setCategory(id);setModelPrefill(true);
@@ -76,13 +91,17 @@ export default function ActivityReviewWorkspace(){
    onClick={()=>run(()=>ledger('/review/activity/'+selected,{revision:current.revision,categoryId:category,state:'CONFIRMED',
      reason:'Owner confirmed the selected category during activity review',offerRule:false},'PUT'),'Category confirmed')}>Confirm category</button>}
  <label>Review state<select value={state} onChange={e=>setState(e.target.value)}><option>PROVISIONAL</option><option>CONFIRMED</option></select></label>
+ </>}
  <label>Review reason / source<input value={reason} maxLength={200} onChange={e=>setReason(e.target.value)}/></label>
+ {!current.entry.allocations.length&&<>
  <label><input type="checkbox" checked={offer} onChange={e=>setOffer(e.target.checked)}/>Offer an exact-description local rule after this confirmed correction</label>
- <button disabled={!category||!reason} onClick={()=>run(()=>ledger('/review/activity/'+selected,{revision:current.revision,categoryId:category,state,reason,offerRule:offer},'PUT'),'Classification saved; offered rules still need explicit approval')}>Save classification</button>
+ <button disabled={!category||!reason} onClick={()=>run(()=>ledger('/review/activity/'+selected,{revision:current.revision,categoryId:category,state,reason,offerRule:offer},'PUT'),'Classification saved; offered rules still need explicit approval')}>Save classification</button></>}
  <h4>Link related activity</h4><label>Relationship<select value={linkType} onChange={e=>setLinkType(e.target.value)}>{['TRANSFER','CARD_SETTLEMENT','REFUND','REVERSAL'].map(v=><option key={v}>{v}</option>)}</select></label>
  <label>Counterpart / original debit<select value={other} onChange={e=>setOther(e.target.value)}><option value="">Choose booked activity</option>{all.filter(i=>i.entry.id!==selected&&i.entry.status==='BOOKED').map(i=><option key={i.entry.id} value={i.entry.id}>{i.accountName}: {i.entry.description} {money(i.entry.amountMinor)} ({i.entry.date})</option>)}</select></label>
- <button disabled={!other||!reason||!!current.entry.linkedEntryId} onClick={()=>run(()=>ledger('/review/activity/'+selected+'/link',{revision:current.revision,otherId:other,otherRevision:all.find(i=>i.entry.id===other)?.revision,type:linkType,reason}),'Relationship linked; totals updated')}>Link activity</button>
- <button disabled={!current.entry.linkedEntryId||!reason} onClick={()=>run(()=>ledger('/review/activity/'+selected+'/unlink',{revision:current.revision,otherId:current.entry.linkedEntryId,otherRevision:all.find(i=>i.entry.id===current.entry.linkedEntryId)?.revision,type:current.entry.linkType,reason}),'Relationship removed; activity requires review again')}>Unlink activity</button>
+ {allocatedCredit&&!current.entry.linkedEntryId&&<SplitRefundLink key={selected+other+linkType}
+   purchaseId={other} credit={current.entry} creditRevision={current.revision} type={linkType} reason={reason} categories={categories} onSaved={run}/>}
+ {!allocatedCredit&&<button disabled={!other||!reason||!!current.entry.linkedEntryId} onClick={()=>run(()=>ledger('/review/activity/'+selected+'/link',{revision:current.revision,otherId:other,otherRevision:all.find(i=>i.entry.id===other)?.revision,type:linkType,reason}),'Relationship linked; totals updated')}>Link activity</button>}
+ <button disabled={!current.entry.linkedEntryId||!reason} onClick={()=>run(()=>ledger('/review/activity/'+selected+'/unlink',{revision:current.revision,otherId:current.entry.linkedEntryId,otherRevision:all.find(i=>i.entry.id===current.entry.linkedEntryId)?.revision,type:current.entry.linkType,reason,otherAllocationRevision:all.find(i=>i.entry.id===current.entry.linkedEntryId&&i.entry.allocations.length)?.entry.allocationRevision}),'Relationship removed; activity requires review again')}>Unlink activity</button>
  <button onClick={()=>run(async()=>{setHistory(await ledger<Audit[]>('/accounts/'+current.accountId+'/history'));},'Audit history loaded')}>Load account audit</button>
  </fieldset>}
  <button disabled={busy} onClick={()=>run(async()=>{setHistory(await ledger<Audit[]>('/history'));},'Review decision audit loaded')}>Load category, rule and dated review audit</button>

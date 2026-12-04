@@ -18,12 +18,20 @@ import org.springframework.web.server.ResponseStatusException;
 class ContractsController {
   private final ContractsService contracts;
   private final ContractAlerts alerts;
+  private final ReviewEmails emails;
+  private final SubscriptionDiscoveryService discovery;
+  private final SubscriptionAnalysis analysis;
   private final ObjectMapper json;
 
-  ContractsController(ContractsService contracts, ContractAlerts alerts, ObjectMapper json) {
+  ContractsController(ContractsService contracts, ContractAlerts alerts, ReviewEmails emails,
+      SubscriptionDiscoveryService discovery, SubscriptionAnalysis analysis, ObjectMapper json) {
     this.contracts = contracts;
     this.alerts = alerts;
-    this.json = json.copy().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+    this.emails = emails;
+    this.discovery = discovery;
+    this.analysis = analysis;
+    this.json = json.copy().disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+        .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
         .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
             DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
   }
@@ -31,8 +39,52 @@ class ContractsController {
   @GetMapping
   Object list() { return contracts.list(); }
 
+  record EmailAddress(String address) {}
+  record EmailCode(String code) {}
+  record EmailConsent(Boolean enabled) {}
+
+  @GetMapping("/reminders") Object emailStatus() { return emails.status(); }
+
+  @PostMapping("/reminders/verification") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailVerification(HttpServletRequest request) throws IOException {
+    emails.requestVerification(body(request, EmailAddress.class).address());
+  }
+
+  @PostMapping("/reminders/verify") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void verifyEmail(HttpServletRequest request) throws IOException {
+    emails.verify(body(request, EmailCode.class).code());
+  }
+
+  @PostMapping("/reminders/consent") @ResponseStatus(HttpStatus.NO_CONTENT)
+  void emailConsent(HttpServletRequest request) throws IOException {
+    emails.consent(body(request, EmailConsent.class).enabled());
+  }
+
   @GetMapping("/{id}")
   Object detail(@PathVariable String id) { return contracts.detail(id); }
+
+  @GetMapping("/{id}/analysis")
+  Object analysis(@PathVariable String id) { return analysis.load(id); }
+
+  @GetMapping("/{id}/analysis/export")
+  ResponseEntity<?> exportAnalysis(@PathVariable String id) {
+    return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=subscription-analysis.json").body(analysis.export(id));
+  }
+
+  @PostMapping("/{id}/analysis/preview")
+  Object previewAnalysis(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.preview(id, body(request, SubscriptionAnalysis.Request.class));
+  }
+
+  @PutMapping("/{id}/analysis")
+  Object saveAnalysis(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.save(id, body(request, SubscriptionAnalysis.Request.class));
+  }
+
+  @PostMapping("/{id}/analysis/decision")
+  Object analysisDecision(@PathVariable String id, HttpServletRequest request) throws IOException {
+    return analysis.decide(id, body(request, SubscriptionAnalysis.Reviewed.class));
+  }
 
   @GetMapping("/export")
   ResponseEntity<?> export() {
@@ -49,6 +101,9 @@ class ContractsController {
 
   @GetMapping("/alerts")
   Object inbox() { return alerts.inbox(); }
+
+  @GetMapping("/discover")
+  Object discover() { return discovery.candidates(); }
 
   @PostMapping("/alerts/{id}/{termId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -80,6 +135,16 @@ class ContractsController {
   @PostMapping("/{id}/terms/{termId}/attempt")
   Object attempt(@PathVariable String id, @PathVariable String termId, HttpServletRequest request) throws IOException {
     return contracts.attempt(id, termId, body(request, ContractsService.AttemptInput.class));
+  }
+
+  @GetMapping("/{id}/terms/{termId}/provider-routes")
+  Object providerRoutes(@PathVariable String id, @PathVariable String termId) {
+    return contracts.providerRoutes(id, termId);
+  }
+
+  @PostMapping("/{id}/terms/{termId}/provider-guide")
+  Object providerGuide(@PathVariable String id, @PathVariable String termId, HttpServletRequest request) throws IOException {
+    return contracts.providerGuide(id, termId, body(request, ProviderGuide.Input.class));
   }
 
   @PostMapping("/{id}/terms/{termId}/confirmation")

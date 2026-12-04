@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-24",
+  "page_id": "41ad3419-fef0-814b-baed-dc43cf1c34e6",
+  "branch": "story/24-delivery",
+  "artifacts": [
+    {"path":"backend/src/main/java/com/householdfinance/payroll/PayrollService.java","contains":["baselineDeltaMinor","validateRestored"]},
+    {"path":"backend/src/main/java/com/householdfinance/payroll/PayrollExtractionTools.java","contains":["pdftotext","tesseract"]},
+    {"path":"backend/src/main/java/com/householdfinance/payroll/PensionPlanService.java","contains":["plans.create"]},
+    {"path":"backend/src/test/java/com/householdfinance/workspace/PayrollRecoveryTest.java","contains":["archivesRespectOriginalDeletionAndRestoreReviewedFactsAndOlderWorkspaces"]},
+    {"path":"frontend/src/components/PayrollWorkspace.tsx","contains":["PayrollWorkspace"]},
+    {"path":"frontend/e2e/payroll.spec.ts","contains":["review a synthetic PDF and reopen its frozen pension comparison"]},
+    {"path":"product/stories/pay-and-pension.md","contains":["Pay & pension","Financial plans"]}
+  ]
+}

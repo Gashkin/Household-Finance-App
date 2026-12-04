@@ -1,0 +1,35 @@
+{
+  "work_id": "GBD-42",
+  "page_id": "423d3419-fef0-815a-9e23-d46617c91f0b",
+  "branch": "story/42-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/contracts/SubscriptionAnalysis.java",
+      "contains": [
+        "class SubscriptionAnalysis",
+        "fingerprint",
+        "validateRecovery"
+      ]
+    },
+    {
+      "path": "frontend/src/components/SubscriptionCostValue.tsx",
+      "contains": [
+        "Cost &amp; value",
+        "Record reviewed comparison decision"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/contracts/SubscriptionAnalysisTest.java",
+      "contains": [
+        "unconfirmedScenarioWorksButUnknownFeeAndMixedCurrencyDoNotBecomeZero"
+      ]
+    },
+    {
+      "path": "product/stories/subscription-cost-value.md",
+      "contains": [
+        "GBD-42",
+        "versions 1–9"
+      ]
+    }
+  ]
+}

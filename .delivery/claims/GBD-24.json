@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-24",
+  "page_id": "41ad3419-fef0-814b-baed-dc43cf1c34e6",
+  "branch": "story/24-delivery",
+  "token": "claim-token:gbd24-8e0f8c47-7282-4d3d-86f9-78074d3a8e41",
+  "claimed_at": "2026-12-01T07:16:38Z",
+  "base_sha": "46978de53b335d12ff946011a157796f2a32820e",
+  "history": [
+    {
+      "event": "claim",
+      "method": "Created canonical branch and verified Notion ownership."
+    }
+  ]
+}

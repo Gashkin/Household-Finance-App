@@ -22,6 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @org.junit.jupiter.api.extension.ExtendWith(OwnerFixture.class)
 class CommitmentTest {
+ @Autowired AlternativeCalculator alternatives;
  @Autowired CommitmentService service;@Autowired LedgerService ledger;@Autowired ActivityReviewService review;@Autowired WorkspaceBackupService backups;@Autowired JdbcTemplate jdbc;@Autowired MockMvc mvc;@Autowired ObjectMapper json;@Autowired ForecastService forecast;
  LocalDate today=LocalDate.now(ZoneId.of("Europe/Dublin"));String account,category;
  @BeforeEach void reset(){var tables=new ArrayList<>(backups.counts().keySet());Collections.reverse(tables);tables.forEach(t->jdbc.update("DELETE FROM "+t));account=ledger.create(new LedgerService.AccountInput("Synthetic main","CASH",LocalDate.of(2000,1,1),"1000.00","Synthetic statement")).id();category=review.category(null,new ActivityReviewService.CategoryInput(null,"Synthetic utilities",null,false,"0.00",null,"Synthetic category")).id();}
@@ -90,6 +91,30 @@ class CommitmentTest {
   var base=service.outlook(today,today.plusMonths(6),false,false);var upside=service.outlook(today,today.plusMonths(6),true,false);assertEquals(100000,base.household().closingMinor());assertTrue(upside.household().closingMinor()>base.household().closingMinor());assertFalse(upside.currentEvidence());
   String target=ledger.create(new LedgerService.AccountInput("Synthetic spending","CASH",today,"1.20","Synthetic evidence")).id();create(new CommitmentService.Rule("Synthetic transfer",account,category,"TRANSFER","EXPECTED","FIXED","1.00","ONCE",anchor,null,null,0,target));create(new CommitmentService.Rule("Synthetic target bill",target,category,"EXPENSE","EXPECTED","FIXED","2.00","ONCE",anchor.plusDays(1),null,null,0,null));
   var projected=service.outlook(today,today.plusMonths(6),false,false);assertEquals(99920,projected.household().closingMinor());assertEquals(20,projected.accounts().stream().filter(a->a.id().equals(target)).findFirst().orElseThrow().closingMinor());assertTrue(projected.occurrences().stream().anyMatch(o->o.id().equals(stable)));
+ }
+ @Test void savedScenarioKeepsMatchedFactsAndShowsAccountShortfallForNetZeroTransfer() {
+   create(rule("ONCE", today, "10.00"));
+   var actual = activity("scenario-paid", "-10.00", "BOOKED");
+   var matched = upcoming(today, today).getFirst();
+   service.exception(change(matched, "MATCH", actual.id, accountRev(), null, null));
+   assertTrue(alternatives.sources("OUTLOOK").targets().stream().noneMatch(t -> t.id().equals(matched.id())));
+   var cancel = new AlternativeCalculator.Assumption("CANCEL", matched.id(), null, null, null, null);
+   assertThrows(IllegalArgumentException.class, () -> alternatives.evaluate("OUTLOOK", List.of(cancel)));
+
+   var due = today.plusDays(2);
+   var destination = ledger.create(new LedgerService.AccountInput("Destination", "CASH", today, "0.00", "Synthetic"));
+   var transfer = create(new CommitmentService.Rule("Transfer", account, category, "TRANSFER", "EXPECTED",
+       "FIXED", "20.00", "ONCE", due, null, null, 0, destination.id()));
+   create(new CommitmentService.Rule("Destination bill", destination.id(), category, "EXPENSE", "EXPECTED",
+       "FIXED", "18.00", "ONCE", due.plusDays(1), null, null, 0, null));
+   var assumption = new AlternativeCalculator.Assumption("CANCEL", transfer.id() + "/" + due, null, null, null, null);
+   var comparison = alternatives.evaluate("OUTLOOK", List.of(assumption)).comparison();
+   assertEquals(comparison.baseline(), comparison.scenario());
+   var line = comparison.accounts().stream().filter(a -> a.id().equals(destination.id())).findFirst().orElseThrow();
+   assertNull(line.baseline().shortfallDate());
+   assertEquals(due.plusDays(1), line.scenario().shortfallDate());
+   assertEquals(-1800L, line.scenario().closingMinor());
+   assertEquals(99000L, ledger.position(today).cashMinor());
  }
  @Test void overdueVersusDataUnconfirmedDependsOnCoverageAndMissingCounterpartWarns(){
   create(rule("ONCE",today.minusDays(1),"1.00"));assertEquals("DATA_UNCONFIRMED",upcoming(today.minusDays(1),today).getFirst().state());ledger.reconcile(account,today,new LedgerService.Reconcile(accountRev(),"1000.00","Synthetic reviewed statement",true,false));assertEquals("OVERDUE",upcoming(today.minusDays(1),today).getFirst().state());

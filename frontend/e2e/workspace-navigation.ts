@@ -2,11 +2,13 @@ import type { Page } from '@playwright/test';
 
 const modules = {
   'Money position': 'Overview',
+  'Reports': 'Overview',
   'Spending & purchases': 'Activity',
   'Review & reconcile': 'Activity',
   'Plan ahead': 'Planning',
   'Budgets & allocations': 'Planning',
   'Goals & irregular costs': 'Planning',
+  'Pay & pension': 'Planning',
   'Financial plans': 'Planning',
   'Contracts & subscriptions': 'Planning',
   'Cards, loans & mortgages': 'Debt',

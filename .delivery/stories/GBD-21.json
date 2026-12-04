@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-21",
+  "page_id": "41ad3419-fef0-8185-96de-f7caf63b5c3b",
+  "branch": "story/21-delivery",
+  "artifacts": [
+    {"path":"backend/src/main/java/com/householdfinance/ledger/HouseholdReportService.java","contains":["class HouseholdReportService","Comparison withheld","reportThrough"]},
+    {"path":"backend/src/main/java/com/householdfinance/ledger/HouseholdReportController.java","contains":["/api/reports","Report evidence changed"]},
+    {"path":"backend/src/main/java/com/householdfinance/ledger/HouseholdReportFiles.java","contains":["variance_vs_original_minor","payment_date"]},
+    {"path":"frontend/src/components/ReportsWorkspace.tsx","contains":["Report preview","Source activity","Recurring payments CSV"]},
+    {"path":"backend/src/test/java/com/householdfinance/ledger/HouseholdReportTest.java","contains":["sharedReportProjectsPrivateFieldsAndCannotExportAfterWithdrawal"]},
+    {"path":"frontend/e2e/reports.spec.ts","contains":["trace spending","Report evidence changed"]},
+    {"path":"product/stories/household-reports.md","contains":["Overview → Reports","matching-revision reconciliations"]}
+  ]
+}

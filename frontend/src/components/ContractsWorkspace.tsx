@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useIdentity } from '../api/access';
 import {
   ContractError, contractPath, contracts, termLink, type Assessment, type Decision, type Detail,
-  type Inbox, type Kind, type Notification, type Outcome, type Summary, type TermView,
+  type Inbox, type Kind, type Notification, type Outcome, type Summary, type SubscriptionCandidate, type TermView,
 } from '../api/contracts';
 import { dateFields, emptyTerms, label, priceFields, TermsEditor } from './ContractTerms';
+import { ReviewEmailSettings } from './ReviewEmailSettings';
+import { ProviderActionGuide } from './ProviderActionGuide';
+import { SubscriptionCostValue } from './SubscriptionCostValue';
 
 const decisions: Decision[] = ['UNDECIDED', 'KEEP', 'RENEW', 'SWITCH', 'CANCEL'];
 const outcomes: Outcome[] = ['RENEWED', 'SWITCHED', 'CANCELLED'];
@@ -17,14 +20,17 @@ function newRequestId() {
 const defaultAssessment: Assessment = { usage: 'UNKNOWN', closing: 'UNDECIDED', notes: null };
 
 type Mutation = (path: string, body: unknown, method?: string) => Promise<void>;
-type Mode = 'edit' | 'decision' | 'attempt' | 'confirmation' | 'reactivate';
+type Mode = 'edit' | 'decision' | 'attempt' | 'confirmation' | 'reactivate' | 'provider';
 
-function ContractForm({ detail, today, save, back }: { detail?: Detail; today: string; save: Mutation; back: () => void }) {
+function ContractForm({ detail, today, save, back, candidate }: { detail?: Detail; today: string; save: Mutation; back: () => void; candidate?: SubscriptionCandidate }) {
   const latest = detail ? last(detail.terms) : undefined;
   const [id] = useState(newRequestId);
-  const [name, setName] = useState(detail?.summary.name ?? '');
-  const [kind, setKind] = useState<Kind>(detail?.summary.kind ?? 'CONTRACT');
-  const [terms, setTerms] = useState(latest?.term.terms ?? emptyTerms(today));
+  const [name, setName] = useState(detail?.summary.name ?? candidate?.merchant ?? '');
+  const [kind, setKind] = useState<Kind>(detail?.summary.kind ?? (candidate ? 'SUBSCRIPTION' : 'CONTRACT'));
+  const [terms, setTerms] = useState(latest?.term.terms ?? (candidate ? {
+    ...emptyTerms(today, candidate.merchant), frequency: candidate.frequency,
+    references: { billId: null, accountId: candidate.accountId, transactionId: candidate.charges[candidate.charges.length - 1]?.transactionId ?? null },
+  } : emptyTerms(today)));
   const [assessment, setAssessment] = useState(detail?.assessment ?? defaultAssessment);
 
   function submit(event: FormEvent) {
@@ -71,7 +77,7 @@ function revealInvalidField(event: FormEvent<HTMLFormElement>) {
 }
 
 function LifecycleForm({ mode, detail, view, today, save, back }: {
-  mode: Exclude<Mode, 'edit'>; detail: Detail; view: TermView; today: string; save: Mutation; back: () => void;
+  mode: Exclude<Mode, 'edit' | 'provider'>; detail: Detail; view: TermView; today: string; save: Mutation; back: () => void;
 }) {
   const term = view.term;
   const root = '/' + detail.summary.id;
@@ -110,6 +116,7 @@ function LifecycleForm({ mode, detail, view, today, save, back }: {
 
   return <form className="contract-form" onSubmit={submit} onInvalid={revealInvalidField}>
     <h4>{title}</h4>
+    {confirmation && <p>Record evidence you received from the provider, including its reference and effective date. The app does not independently verify this confirmation.</p>}
     <div className="contract-fields">
       {mode === 'decision' && <label>Decision<select value={decision} onChange={event => setDecision(event.target.value as Decision)}>
         {decisions.map(value => <option key={value} value={value}>{label(value)}</option>)}
@@ -187,10 +194,26 @@ function TermDetails({ view, today }: { view: TermView; today: string }) {
     </details>}
     <h4>Decision and provider history</h4>
     <ul className="contract-history">
-      {term.decisions.map((entry, i) => <li key={'decision' + i}>{entry.date} · Decision: {label(entry.decision)}{entry.evidence && ' · ' + entry.evidence}</li>)}
+      {term.decisions.map((entry, i) => <li key={'decision' + i}>{entry.date} · Decision: {label(entry.decision)}{entry.evidence && ' · ' + entry.evidence}
+        {entry.comparison && <details><summary>Reviewed comparison assumptions</summary>
+          <p>{label(entry.comparison.choice)} estimate for {entry.comparison.horizonStart} through {entry.comparison.horizonEnd}.
+            {' '}Assumed change date: {entry.comparison.changeDate ?? 'Not entered'}.</p>
+          <p>Alternative: {entry.comparison.alternative ? entry.comparison.alternative.amount + ' ' + entry.comparison.alternative.currency : 'Not entered'}
+            {entry.comparison.alternativeFrequency && ' · ' + label(entry.comparison.alternativeFrequency)}.
+            {' '}Exit/change fee: {entry.comparison.fee ? entry.comparison.fee.amount + ' ' + entry.comparison.fee.currency : 'Unknown'}.
+            {' '}{entry.comparison.assumptions}</p>
+          <p>Price basis captured at review; these historical assumptions do not update when current analysis changes.</p>
+          <ul>{entry.comparison.basis.map(basis => <li key={basis.termId}>{basis.terms.provider}, term {basis.terms.start}, {label(basis.terms.frequency ?? 'UNKNOWN')}.
+            {' '}Standard {basis.terms.standardPrice ? basis.terms.standardPrice.amount + ' ' + basis.terms.standardPrice.currency + ' from ' + (basis.terms.standardPrice.effectiveFrom ?? 'unknown') : 'unknown'};
+            {' '}introductory {basis.terms.promotionalPrice ? basis.terms.promotionalPrice.amount + ' ' + basis.terms.promotionalPrice.currency + ' from ' + (basis.terms.promotionalPrice.effectiveFrom ?? 'unknown') : 'none recorded'}.
+            {' '}Next charge: {basis.terms.nextCharge.date ?? 'Unknown'}. Source: {basis.terms.reviewSource ?? basis.terms.nextCharge.source ?? 'Not recorded'}.
+            {basis.confirmation && ' Confirmed ' + label(basis.confirmation.outcome) + ' effective ' + basis.confirmation.effective + '.'}
+          </li>)}</ul>
+        </details>}
+      </li>)}
       {term.attempts.map((entry, i) => <li key={'attempt' + i}>{entry.date} · Attempted: {label(entry.action)} · {entry.evidence}</li>)}
       {confirmation
-        ? <li>Provider confirmed {label(confirmation.outcome).toLowerCase()} on {confirmation.date}, effective {confirmation.effective} · {confirmation.evidence}</li>
+        ? <li>Provider confirmed {label(confirmation.outcome).toLowerCase()} on {confirmation.date}, effective {confirmation.effective} · {confirmation.evidence} · Owner-recorded evidence; not independently verified by the app.</li>
         : <li>Awaiting provider confirmation if the service changes.</li>}
     </ul>
   </>;
@@ -232,6 +255,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
   const termId = query.get('term');
   const inInbox = query.get('view') === 'reviews';
   const [list, setList] = useState<Summary[] | null>(null);
+  const [candidates, setCandidates] = useState<SubscriptionCandidate[] | null>(null);
+  const [candidate, setCandidate] = useState<SubscriptionCandidate | undefined>();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [creating, setCreating] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -253,7 +278,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     const navigate = () => {
       setQuery(new URLSearchParams(location.search));
       setMode(null);
-      setCreating(false);
+      setCreating(false); setCandidate(undefined);
       setError('');
       setMessage('');
     };
@@ -275,6 +300,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     } else {
       void contracts<Summary[]>().then(data => { if (live) setList(data); })
         .catch(err => { if (live) { setList(null); setError(err.message); } });
+      void contracts<SubscriptionCandidate[]>('/discover').then(data => { if (live) setCandidates(data); })
+        .catch(() => { if (live) setCandidates(null); });
     }
     return () => { live = false; };
   }, [contractId, retry]);
@@ -283,7 +310,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
     history.pushState(history.state, '', next);
     setQuery(new URLSearchParams(location.search));
     setMode(null);
-    setCreating(false);
+    setCreating(false); setCandidate(undefined);
     setError('');
     setMessage('');
     heading.current?.focus();
@@ -328,6 +355,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
   return <section className="bills-workspace contracts-workspace">
     <h2 tabIndex={-1} ref={heading}>Contracts &amp; subscriptions</h2>
     {links}
+    {identity?.canEdit && <ReviewEmailSettings />}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     <fieldset className="contract-workspace-body" disabled={busy}>
@@ -341,16 +369,32 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
         </> : <p>Review inbox unavailable. <button type="button" onClick={() => void refreshInbox()}>Retry inbox</button></p>}
       </>}
       {!inInbox && !contractId && (creating
-        ? <><h3>Add a contract or subscription</h3><ContractForm today={today} save={save} back={() => setCreating(false)} /></>
+        ? <><h3>{candidate ? 'Review subscription candidate' : 'Add a contract or subscription'}</h3>
+          {candidate && <p>Suggested from {candidate.charges.length} confirmed charges. Check the details before saving. This does not create a bill or forecast entry.</p>}
+          <ContractForm today={today} save={save} candidate={candidate} back={() => { setCreating(false); setCandidate(undefined); }} /></>
         : <>
           <h3>Contract register</h3>
-          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => setCreating(true)}>Add contract or subscription</button>}
+          {identity?.canEdit && <button type="button" disabled={!today} onClick={() => { setCandidate(undefined); setCreating(true); }}>Add contract or subscription</button>}
           {list?.length === 0 && <p>There are no visible contracts or subscriptions yet.</p>}
           {list === null && !error && <p role="status">Loading contracts…</p>}
           <ul className="contract-list">{list?.map(item => <li className="bill-row" key={item.id}>
             <a href={termLink(item.id)}>{item.name}</a>
             <p>{item.provider} · {label(item.kind)} · {label(item.status)} · {item.shared ? 'Shared' : 'Private'}</p>
           </li>)}</ul>
+          <section aria-labelledby="subscription-discovery-heading">
+            <h3 id="subscription-discovery-heading">Subscription candidates</h3>
+            <p>Suggestions use confirmed booked expenses from accounts you own. Review each one; nothing is added automatically.</p>
+            {candidates === null && <p role="status">Candidates unavailable. Refresh the page to try again.</p>}
+            {candidates && candidates.length === 0 && <p>No likely recurring charges found.</p>}
+            <ul className="contract-list">{candidates?.map(item => <li className="bill-row" key={item.id}>
+              <strong>{item.merchant}</strong><p>{item.accountName} · {item.frequency.toLowerCase()} · typical charge {(item.typicalAmountMinor / 100).toFixed(2)} {item.currency}</p>
+              <p>{item.explanation}. Amount range {item.amountSpreadPercent}%.</p>
+              <ul>{item.charges.map(charge => <li key={charge.transactionId}>{charge.date} · {(charge.amountMinor / 100).toFixed(2)} {item.currency}</li>)}</ul>
+              {identity?.canEdit && <div className="bill-actions">
+                <button type="button" onClick={() => { setCandidate(item); setCreating(true); }}>Review as subscription</button>
+              </div>}
+            </li>)}</ul>
+          </section>
         </>)}
       {contractId && !current && !error && <p role="status">Loading contract…</p>}
       {current && <>
@@ -366,6 +410,8 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
           {current.summary.status === 'CLOSED' && current.latestTermId === current.summary.currentTermId && selected?.term.id === current.latestTermId && today &&
             <button type="button" onClick={() => setMode('reactivate')}>Reactivate contract</button>}
         </div>}
+        {current.summary.kind === 'SUBSCRIPTION' && !mode && today && <SubscriptionCostValue key={current.summary.id + current.revision} detail={current} today={today} canEdit={canEdit}
+          changed={() => { setRetry(value => value + 1); void refreshInbox(); }} />}
         {mode === 'edit' && <ContractForm detail={current} today={today} save={save} back={() => setMode(null)} />}
         {mode !== 'edit' && <>
           <nav aria-label="Contract terms"><ul className="contract-term-list">{current.terms.map(({ term }) =>
@@ -377,9 +423,13 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
               {selected.term.terms.reviewEnabled && <button type="button" onClick={() => setMode('decision')}>Review decision</button>}
               {chosenDecision && ['RENEW', 'SWITCH', 'CANCEL'].includes(chosenDecision) &&
                 <button type="button" onClick={() => setMode('attempt')}>Log attempted action</button>}
+              {selected.term.terms.reviewEnabled && chosenDecision && ['RENEW', 'SWITCH', 'CANCEL'].includes(chosenDecision) &&
+                <button type="button" onClick={() => setMode('provider')}>Continue with provider</button>}
               <button type="button" onClick={() => setMode('confirmation')}>Record provider confirmation</button>
             </div>}
-            {mode && <LifecycleForm key={mode} mode={mode} detail={current} view={selected} today={today} save={save} back={() => setMode(null)} />}
+            {mode === 'provider' && <ProviderActionGuide key={current.revision + selected.term.id} detail={current} view={selected}
+              back={() => setMode(null)} attempt={() => setMode('attempt')} confirm={() => setMode('confirmation')} />}
+            {mode && mode !== 'provider' && <LifecycleForm key={mode} mode={mode} detail={current} view={selected} today={today} save={save} back={() => setMode(null)} />}
           </div> : <p role="status">Contract term unavailable.</p>}
         </>}
       </>}

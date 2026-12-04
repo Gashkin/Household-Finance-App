@@ -1,0 +1,12 @@
+{
+  "work_id": "GBD-41",
+  "page_id": "423d3419-fef0-81c3-a97b-edf89f323c95",
+  "branch": "story/41-delivery",
+  "token": "claim-token:gbd41-20261130-55c877970abc",
+  "claimed_at": "2026-11-30T06:21:00.000Z",
+  "base_sha": "d34289a61bcdbb1eab079ae8cc7c4900c257a3df",
+  "history": [
+    { "event": "claim", "method": "Canonical branch created through connected GitHub tool; matching Notion ownership re-read before coding." },
+    { "event": "resume", "reason": "Owner requested Unblock it. Same owning execution resumed with guided consumer-provider handoff scope; API-only blocker retained as historical discovery." }
+  ]
+}

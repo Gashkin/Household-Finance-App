@@ -33,7 +33,8 @@ public final class WorkspaceModules {
   }
 
   private enum Module {
-    OVERVIEW("overview", "Overview", Grant.READ, new Item("money", "Money position")),
+    OVERVIEW("overview", "Overview", Grant.READ, new Item("money", "Money position"),
+        new Item("reports", "Reports")),
     ACTIVITY("activity", "Activity", Grant.READ,
         new Item("member", "Spending & purchases"),
         new Item("review", "Review & reconcile", Grant.EDIT)),
@@ -42,7 +43,8 @@ public final class WorkspaceModules {
         new Item("budget", "Budgets & allocations", Grant.EDIT),
         new Item("goals", "Goals & irregular costs", Grant.EDIT),
         new Item("plans", "Financial plans", Grant.EDIT),
-        new Item("contracts", "Contracts & subscriptions")),
+        new Item("contracts", "Contracts & subscriptions"),
+        new Item("payroll", "Pay & pension", Grant.EDIT)),
     DEBT("debt", "Debt", Grant.READ,
         new Item("debts", "Cards, loans & mortgages", Grant.EDIT),
         new Item("decision", "Debt decision", Grant.EDIT)),
@@ -89,6 +91,7 @@ public final class WorkspaceModules {
   private static final ApiAccess MEMBER = new ApiAccess(Module.ACTIVITY, Grant.READ);
   private static final ApiAccess REVIEW = new ApiAccess(Module.ACTIVITY, Grant.READ, Grant.EDIT);
   private static final ApiAccess PLANNING = new ApiAccess(Module.PLANNING, Grant.READ, Grant.EDIT);
+  private static final ApiAccess PAYROLL = new ApiAccess(Module.PLANNING, Grant.EDIT);
   private static final ApiAccess CONTRACT_ALERTS = new ApiAccess(Module.PLANNING, Grant.READ);
   private static final ApiAccess CONTRACT_LINKS = new ApiAccess(Module.PLANNING, Grant.EDIT);
   private static final ApiAccess DEBT = new ApiAccess(Module.DEBT, Grant.READ, Grant.EDIT);
@@ -101,6 +104,8 @@ public final class WorkspaceModules {
   private static final Set<String> PERSONAL_PATHS = Set.of(
       "/api/access/me", "/api/access/reauth", "/api/access/recovery-code",
       "/api/workspace/lock", "/api/workspace/status", "/auth/me");
+  private static final Set<String> REPORT_PATHS = Set.of(
+      "/api/reports", "/api/reports/options", "/api/reports/download");
   private static final Set<String> POSITION_PATHS = Set.of(
       "/api/ledger", "/api/ledger/shared", "/api/ledger/history", "/api/ledger/publish");
   private static final Set<String> READ_ONLY_CALCULATIONS = Set.of(
@@ -115,6 +120,7 @@ public final class WorkspaceModules {
   }
 
   public static boolean permits(String path, String method, Actor actor) {
+    if (REPORT_PATHS.contains(path)) return actor != null && actor.reads() && readMethod(method);
     var access = apiAccess(path);
     // These existing POST calculations read permitted evidence without saving changes.
     String operation = method.equals("POST") && READ_ONLY_CALCULATIONS.contains(path) ? "GET" : method;
@@ -131,6 +137,7 @@ public final class WorkspaceModules {
     if (within(path, "/api/member")) return MEMBER;
     if (within(path, "/api/ledger/review") ||
         (within(path, "/api/ledger/accounts") && path.endsWith("/reopen"))) return REVIEW;
+    if (within(path, "/api/payroll")) return PAYROLL;
     if (within(path, "/api/contracts/alerts")) return CONTRACT_ALERTS;
     if (within(path, "/api/contracts/links")) return CONTRACT_LINKS;
     if (within(path, "/api/contracts")) return PLANNING;
