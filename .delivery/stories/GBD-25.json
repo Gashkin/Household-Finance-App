@@ -4,7 +4,7 @@
   "branch": "story/25-delivery",
   "artifacts": [
     {"path":"backend/src/main/java/com/householdfinance/ledger/NetWorthService.java","contains":["firstRecordedMinor","validateRestored"]},
-    {"path":"backend/src/main/resources/db/migration/V9__net_worth.sql","contains":["wealth_valuations"]},
+    {"path":"backend/src/main/resources/db/migration/V11__net_worth.sql","contains":["wealth_valuations"]},
     {"path":"frontend/src/components/NetWorthWorkspace.tsx","contains":["Recorded net worth","Download comparison"]},
     {"path":"backend/src/test/java/com/householdfinance/workspace/NetWorthJourneyTest.java","contains":["sharedExportsHideSourcesAndRevocationRemovesHistoricalTotals"]},
     {"path":"frontend/e2e/net-worth.spec.ts","contains":["historical exports"]},
