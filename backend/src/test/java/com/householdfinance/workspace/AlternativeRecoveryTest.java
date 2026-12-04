@@ -5,13 +5,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.householdfinance.access.AccessService;
 import com.householdfinance.access.OwnerFixture;
+import com.householdfinance.forecast.AlternativeCalculator.Assumption;
 import com.householdfinance.forecast.AlternativeEntity;
+import com.householdfinance.forecast.AlternativeService;
+import com.householdfinance.ledger.LedgerService;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import com.householdfinance.forecast.AlternativeRepository;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -27,6 +34,52 @@ class AlternativeRecoveryTest {
     @Autowired AlternativeRepository repository;
     @Autowired AccessService access;
     @Autowired ObjectMapper json;
+    @Autowired AlternativeService alternatives;
+    @Autowired LedgerService ledger;
+    @Autowired JdbcTemplate jdbc;
+
+    @AfterEach void emptySyntheticWorkspace() {
+        repository.deleteAll();
+        jdbc.update("DELETE FROM LEDGER_AUDIT");
+        jdbc.update("DELETE FROM LEDGER_ENTRIES");
+        jdbc.update("DELETE FROM LEDGER_ACCOUNTS");
+    }
+
+    @Test void restoredRelativeAssumptionTracksTheLiveAccountWithoutWritingActuals() {
+        access.ensureOwner();
+        var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
+        var account = ledger.create(new LedgerService.AccountInput(
+            "Synthetic current account", "CASH", today, "100.00", "Synthetic statement"));
+        var posted = ledger.manual(account.id(), new LedgerService.Manual(account.revision(),
+            new LedgerService.Row("test-expense", today, "Synthetic expense", "-15.00", "BOOKED", "ACTIVITY"),
+            "Synthetic receipt", true));
+        var entryId = ledger.activity(account.id()).getFirst().id;
+        var id = UUID.randomUUID().toString();
+        var uplift = new Assumption("RELATIVE", account.id(), 1000L, null, null, null);
+        var saved = alternatives.save(new AlternativeService.Input(id, 0L, "Synthetic uplift", "OUTLOOK", List.of(uplift)));
+        assertEquals(8500, saved.comparison().baseline().closingMinor());
+        assertEquals(9500, saved.comparison().scenario().closingMinor());
+        byte[] encrypted = backup.exportBackup(PASSWORD);
+
+        emptySyntheticWorkspace();
+        backup.restore(encrypted, PASSWORD, CONFIRM);
+        var reopened = alternatives.open(id);
+        assertEquals(saved.assumptions(), reopened.assumptions());
+        assertEquals(saved.comparison(), reopened.comparison());
+        assertEquals(posted, ledger.position(today).accounts().getFirst());
+        assertEquals(entryId, ledger.activity(account.id()).getFirst().id);
+        assertEquals(1, ledger.activity(account.id()).size());
+
+        var deposit = ledger.manual(account.id(), new LedgerService.Manual(posted.revision(),
+            new LedgerService.Row("test-deposit", today, "Synthetic deposit", "20.00", "BOOKED", "ACTIVITY"),
+            "Synthetic receipt", true));
+        var recalculated = alternatives.open(id);
+        assertEquals(10500, recalculated.comparison().baseline().closingMinor());
+        assertEquals(11500, recalculated.comparison().scenario().closingMinor());
+        assertTrue(recalculated.warnings().stream().anyMatch(w -> w.contains("changed since")));
+        assertEquals(deposit, ledger.position(today).accounts().getFirst());
+        assertEquals(2, ledger.activity(account.id()).size());
+    }
 
     @Test void encryptedRecoveryPreservesAssumptionsAndRejectsBrokenArchivesAtomically() throws Exception {
         access.ensureOwner();

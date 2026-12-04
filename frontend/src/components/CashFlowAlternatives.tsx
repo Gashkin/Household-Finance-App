@@ -138,7 +138,7 @@ export default function CashFlowAlternatives() {
   }
   const warnings = [...new Set([...(sources?.warnings ?? []), ...draft.warnings])];
   const hasUnavailable = draft.assumptions.some(a => a.target === null && (a.action !== 'ADD' || draft.basis === 'OUTLOOK'));
-  return <section aria-label="Cash-flow alternatives"><h3>Cash-flow alternatives</h3>
+  return <section className="cash-flow-alternatives" aria-label="Cash-flow alternatives"><h3>Cash-flow alternatives</h3>
     <fieldset disabled={busy}><legend>Your saved alternatives</legend>
       <label>Open an alternative<select aria-label="Open an alternative" value={draft.revision ? draft.id : ''} onChange={e => {
         if (e.target.value) void run(() => open(e.target.value)); else reset();

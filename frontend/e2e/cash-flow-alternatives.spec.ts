@@ -1,6 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, devices, type Page, type APIResponse } from '@playwright/test';
 import { openWorkspace } from './workspace-navigation';
-import { unlockFixture } from './workspace-helper';
+import { PASSWORD, unlockFixture } from './workspace-helper';
 import { dateInputOffset } from '../src/domain/dates';
 
 test.use({ extraHTTPHeaders: { 'X-Workspace-Request': '1' } });
@@ -76,7 +76,7 @@ test('reopen named forecast changes, recalculate with new evidence and repair a 
 test('fixed and relative account positions follow their distinct saved assumptions', async ({page}) => {
   const day = (await (await page.request.get('/api/forecast')).json()).today;
   const created = await page.request.post('/api/ledger/accounts', {data:{
-    name:'Synthetic comparison '+crypto.randomUUID().slice(0,8),kind:'CASH',openingDate:day,openingEuro:'100.00',source:'Synthetic opening statement',
+    name:'Synthetic comparison '+('a'.repeat(48))+crypto.randomUUID().slice(0,8),kind:'CASH',openingDate:day,openingEuro:'100.00',source:'Synthetic opening statement',
   }});
   expect(created.ok(),await created.text()).toBeTruthy();
   const account = await created.json();
@@ -93,6 +93,7 @@ test('fixed and relative account positions follow their distinct saved assumptio
     return panel.getByLabel('Open an alternative').inputValue();
   }
   const fixed = await create('FIXED','Fixed opening','110');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
   const household = panel.getByRole('table',{name:'Cash-flow comparison',exact:true});
   const firstClosing = await household.getByRole('row',{name:/Closing position/}).getByRole('cell').last().innerText();
   await panel.getByRole('button',{name:'New alternative',exact:true}).click();
@@ -113,4 +114,129 @@ test('fixed and relative account positions follow their distinct saved assumptio
   const detail = panel.getByRole('table',{name:account.name+' comparison',exact:true});
   await expect(detail.getByRole('row',{name:/Closing position/})).toContainText('€120.00');
   await expect(detail.getByRole('row',{name:/Closing position/})).toContainText('€130.00');
+});
+
+test('override a commitment occurrence and repair a forecast after its shared account becomes private',
+  async ({page, browser, baseURL}, info) => {
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const username = 'alt-' + suffix, password = 'synthetic-alternative-editor';
+  const day = (await (await page.request.get('/api/forecast')).json()).today;
+  const due = dateInputOffset(day, 1), later = dateInputOffset(day, 3);
+  const device = info.project.name === 'mobile' ? devices['iPhone 13'] : devices['Desktop Chrome'];
+  const editorContext = await browser.newContext({...device, baseURL, extraHTTPHeaders:{'X-Workspace-Request':'1'}});
+  const editor = await editorContext.newPage();
+  const api = editor.request;
+  async function checked(response: APIResponse) {
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  }
+  async function ownerSignIn() {
+    const response = await page.request.post('/api/workspace/unlock', {data:{username:'owner', password:PASSWORD}});
+    expect(response.status(), await response.text()).toBe(204);
+  }
+  try {
+    const invitation = await checked(await page.request.post('/api/access/invitations',{data:{username}}));
+    await checked(await page.request.post('/api/access/accept',{data:{code:invitation.code,password,accepted:true}}));
+    const users = await checked(await page.request.get('/api/access/users'));
+    const user = users.find((item:{username:string}) => item.username === username);
+    await checked(await page.request.put('/api/access/users/'+user.id,{data:{revision:user.revision,roles:['EDITOR'],state:'ACTIVE'}}));
+    expect((await api.post('/api/workspace/unlock',{data:{username,password}})).status()).toBe(204);
+    const account = await checked(await api.post('/api/ledger/accounts',{data:{
+      name:'Private test source '+suffix,kind:'CASH',openingDate:day,openingEuro:'100',source:'Synthetic statement',
+    }}));
+    const bill = 'Renewal '+suffix;
+    await test.step('Move, replace and cancel the real occurrence only in the alternative',async () => {
+      const category = await checked(await api.post('/api/ledger/review/categories',{data:{
+        name:'Renewals '+suffix,retired:false,budgetEuro:'0',reason:'Synthetic category',
+      }}));
+      const commitments = '/api/forecast/commitments';
+      const original = await checked(await api.get(commitments));
+      const scheduleId = crypto.randomUUID();
+      await checked(await api.post(commitments+'/batch',{data:{
+        revision:original.state.revision,operationId:crypto.randomUUID(),reason:'Synthetic renewal',
+        edits:[{id:scheduleId,revision:0,effectiveFrom:day,cancelled:false,rule:{
+          name:bill,accountId:account.id,categoryId:category.id,direction:'EXPENSE',certainty:'EXPECTED',
+          amountType:'FIXED',amountEuro:'125',frequency:'ONCE',anchor:due,end:null,payrollId:null,offsetDays:0,counterpartId:null,
+        }}],
+      }}));
+      const upcoming = commitments+'/upcoming?from='+day+'&to='+later;
+      const occurrence = (await checked(await api.get(upcoming))).find((row:{scheduleId:string}) => row.scheduleId===scheduleId);
+      const panel = await alternatives(editor);
+      await panel.getByLabel('Alternative name',{exact:true}).fill('Renewal options');
+      const composer = panel.getByRole('group',{name:'Add an assumption',exact:true});
+      const comparison = panel.getByRole('table',{name:'Cash-flow comparison',exact:true});
+      for (const action of ['MOVE','REPLACE','CANCEL']) {
+        if (action !== 'MOVE') await panel.getByRole('button',{name:'Remove assumption 1',exact:true}).click();
+        await composer.getByLabel('Change',{exact:true}).selectOption(action);
+        await composer.getByRole('combobox',{name:'Expectation',exact:true}).selectOption(occurrence.id);
+        if (action === 'MOVE') await composer.getByLabel('New date').fill(later);
+        if (action === 'REPLACE') await composer.getByLabel('Amount in euros').fill('40');
+        await composer.getByRole('button',{name:'Add to alternative'}).click();
+        await panel.getByRole('button',{name:'Save and compare'}).click();
+        if (action === 'MOVE') {
+          const shortfall = comparison.getByRole('row',{name:/First shortfall/});
+          await expect(shortfall.getByRole('cell').first()).toHaveText(due);
+          await expect(shortfall.getByRole('cell').last()).toHaveText(later);
+        } else {
+          const closing = comparison.getByRole('row',{name:/Closing position/});
+          await expect(closing.getByRole('cell').first()).toHaveText('-€25.00');
+          await expect(closing.getByRole('cell').last()).toHaveText(action === 'REPLACE' ? '€60.00' : '€100.00');
+        }
+      }
+      const actual = (await checked(await api.get(upcoming))).find((row:{id:string}) => row.id===occurrence.id);
+      expect(actual).toEqual(occurrence);
+      expect(await checked(await api.get('/api/ledger/accounts/'+account.id+'/activity'))).toEqual([]);
+    });
+
+    await test.step('Withdraw access and repair or delete without exposing the source',async () => {
+      const accountPath = '/api/ledger/accounts/'+account.id;
+      const shared = await checked(await api.put(accountPath+'/sharing',{data:{revision:account.revision,shared:true}}));
+      await checked(await api.post(accountPath+'/reconcile?asOf='+day,{data:{
+        revision:shared.revision,statementEuro:'100',source:'Synthetic shared statement',commit:true,acceptAdjustment:false,
+      }}));
+      await ownerSignIn();
+      const prior = await checked(await page.request.get('/api/forecast'));
+      const id = crypto.randomUUID(), sensitiveLabel = 'Restricted renewal '+suffix;
+      await checked(await page.request.post('/api/forecast',{data:{
+        revision:prior.plan?.revision ?? prior.hiddenPlanRevision ?? 0,name:'Shared baseline',acknowledged:true,
+        baseline:{mode:'SHARED_LEDGER',date:day},endDate:later,reserveEuro:'0',
+        events:[{id,date:due,label:sensitiveLabel,direction:'EXPENSE',certainty:'EXPECTED',amountEuro:'12.34',source:'Synthetic bill'}],
+      }}));
+      const panel = await alternatives(page);
+      await panel.getByLabel('Alternative name',{exact:true}).fill('Shared-source alternative');
+      await panel.getByLabel('Comparison basis').selectOption('FORECAST');
+      const composer = panel.getByRole('group',{name:'Add an assumption',exact:true});
+      await composer.getByLabel('Change',{exact:true}).selectOption('REPLACE');
+      await composer.getByRole('combobox',{name:'Expectation',exact:true}).selectOption(id);
+      await composer.getByLabel('Amount in euros').fill('7.65');
+      await composer.getByRole('button',{name:'Add to alternative'}).click();
+      await panel.getByRole('button',{name:'Save and compare'}).click();
+      await expect(panel.getByRole('table',{name:'Cash-flow comparison',exact:true})).toBeVisible();
+      const alternativeId = await panel.getByLabel('Open an alternative').inputValue();
+      await expect(panel.getByRole('list',{name:'Scenario assumptions'})).toContainText(sensitiveLabel);
+
+      const accounts = (await checked(await api.get('/api/ledger?asOf='+day))).accounts;
+      const current = accounts.find((row:{id:string}) => row.id===account.id);
+      await checked(await api.put(accountPath+'/sharing',{data:{revision:current.revision,shared:false}}));
+      await ownerSignIn();
+      expect((await page.request.get(accountPath+'/activity')).ok()).toBeFalsy();
+      const reopened = await alternatives(page);
+      await reopened.getByLabel('Open an alternative').selectOption(alternativeId);
+      await expect(reopened.getByRole('status')).toContainText('Remove every unavailable assumption');
+      await expect(reopened.getByRole('table',{name:'Cash-flow comparison',exact:true})).toHaveCount(0);
+      await expect(reopened).not.toContainText(sensitiveLabel);
+      await expect(reopened).not.toContainText('€7.65');
+      await reopened.getByRole('button',{name:'Remove assumption 1',exact:true}).click();
+      await reopened.getByRole('button',{name:'Save and compare'}).click();
+      await expect(reopened.getByRole('status')).toHaveText('Alternative saved.');
+      await reopened.getByRole('button',{name:'Reload saved alternatives'}).click();
+      await expect(reopened.getByLabel('Alternative name',{exact:true})).toHaveValue('Shared-source alternative');
+      await expect(reopened.getByRole('list',{name:'Scenario assumptions'})).toHaveCount(0);
+      await reopened.getByRole('button',{name:'Delete alternative',exact:true}).click();
+      await reopened.getByRole('button',{name:'Confirm deletion',exact:true}).click();
+      await expect(reopened.getByRole('status')).toHaveText('Alternative deleted.');
+      const list = await checked(await page.request.get('/api/forecast/alternatives'));
+      expect(list.some((item:{id:string})=>item.id===alternativeId)).toBe(false);
+    });
+  } finally { await editorContext.close(); }
 });

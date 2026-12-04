@@ -115,6 +115,20 @@ class AlternativeJourneyTest {
     assertEquals(2, alternatives.open(id).revision());
   }
 
+  @Test void databaseRejectsStaleWriteAndDeleteEvenAfterBothWritersReadTheSameRevision() {
+    alternatives.save(input(0, new Assumption("CANCEL", event, null, null, null, null)));
+    var first = rows.findById(id).orElseThrow();
+    var second = rows.findById(id).orElseThrow();
+    assertEquals(first.revision, second.revision);
+    assertEquals(1, rows.updateAtRevision(id, first.ownerId, first.revision, "Winner", "[]", first.fingerprint));
+    assertEquals(0, rows.updateAtRevision(id, second.ownerId, second.revision, "Stale edit", "[]", second.fingerprint));
+    assertEquals(0, rows.deleteAtRevision(id, second.ownerId, second.revision));
+    assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+        () -> rows.insertNew(id, first.ownerId, "Duplicate", first.basis, "[]", first.fingerprint));
+    assertEquals("Winner", alternatives.open(id).name());
+    assertEquals(2, alternatives.open(id).revision());
+  }
+
   @Test void namedAlternativesArePrivateAndReaderCannotMutate() {
     alternatives.save(input(0, new Assumption("REPLACE", event, 500L, null, null, null)));
     AccessContext.enter(new AccessContext.Actor("other", "other", Set.of("EDITOR"), 0, false));

@@ -7,6 +7,7 @@ import com.householdfinance.access.AccessContext;
 import com.householdfinance.forecast.AlternativeCalculator.*;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -122,39 +123,44 @@ public class AlternativeService {
         || input.revision() == null || input.revision() < 0 || input.name() == null
         || input.name().isBlank() || input.name().strip().length() > 80)
       throw new IllegalArgumentException("Choose a name of up to 80 characters and a valid alternative revision");
-    AlternativeEntity row;
-    if (input.revision() == 0) {
-      if (repository.existsById(input.id())) throw new OptimisticLockingFailureException("Alternative already exists");
-      row = new AlternativeEntity();
-      row.id = input.id();
-      row.ownerId = AccessContext.userId();
-      row.basis = input.basis();
-    } else {
-      row = owned(input.id());
-      expectRevision(row.revision, input.revision());
-      if (!row.basis.equals(input.basis())) throw new IllegalArgumentException("Create a new alternative to change its basis");
+    String owner = AccessContext.userId();
+    var prior = input.revision() == 0 ? null : owned(input.id());
+    if (prior != null) {
+      expectRevision(prior.revision, input.revision());
+      if (!prior.basis.equals(input.basis())) throw new IllegalArgumentException("Create a new alternative to change its basis");
     }
-    AlternativeCalculator.validate(row.basis, input.assumptions());
+    AlternativeCalculator.validate(input.basis(), input.assumptions());
     Result result;
     try {
-      result = evaluate(row.basis, input.assumptions());
+      result = evaluate(input.basis(), input.assumptions());
     } catch (IllegalArgumentException | ResponseStatusException unavailable) {
       // Removing saved assumptions must remain possible when their sources
       // disappear. Never accept new or modified assumptions on this path.
-      if (row.revision == 0) throw unavailable;
-      var remaining = new ArrayList<>(decode(row.payload));
+      if (prior == null) throw unavailable;
+      var remaining = new ArrayList<>(decode(prior.payload));
       if (remaining.size() <= input.assumptions().size()) throw unavailable;
       for (var retained : input.assumptions()) {
         if (!remaining.remove(retained)) throw unavailable;
       }
       result = null;
     }
-    row.name = input.name().strip();
-    row.payload = encode(input.assumptions());
-    row.revision = Math.incrementExact(row.revision);
-    if (result != null) row.fingerprint = result.fingerprint();
-    repository.saveAndFlush(row);
-    return result == null ? open(row.id) : compared(row, input.assumptions(), result);
+    String name = input.name().strip();
+    String payload = encode(input.assumptions());
+    if (prior == null) {
+      try {
+        repository.insertNew(input.id(), owner, name, input.basis(), payload, result.fingerprint());
+      } catch (DataIntegrityViolationException collision) {
+        throw new OptimisticLockingFailureException("Cannot create this alternative. Reload before retrying.", collision);
+      }
+    } else {
+      String fingerprint = result == null ? prior.fingerprint : result.fingerprint();
+      requireChanged(repository.updateAtRevision(input.id(), owner, input.revision(), name, payload, fingerprint));
+    }
+    return result == null ? open(input.id()) : compared(owned(input.id()), input.assumptions(), result);
+  }
+
+  private static void requireChanged(int rows) {
+    if (rows != 1) throw new OptimisticLockingFailureException("Alternative changed. Reopen before editing.");
   }
 
   @Transactional
@@ -162,6 +168,6 @@ public class AlternativeService {
     AccessContext.requireEdit();
     var row = owned(id);
     expectRevision(row.revision, revision);
-    repository.delete(row);
+    requireChanged(repository.deleteAtRevision(id, AccessContext.userId(), revision));
   }
 }
