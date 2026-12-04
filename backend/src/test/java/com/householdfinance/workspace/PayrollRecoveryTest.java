@@ -77,7 +77,7 @@ class PayrollRecoveryTest {
     call(delete(path + "/original").param("revision", slip.get("revision").asText()), null);
     byte[] deleted = backup.exportBackup(PASSWORD);
     var archive = json.readValue(BackupCrypto.decrypt(deleted, PASSWORD), WorkspaceBackupService.Archive.class);
-    assertEquals(13, archive.version());
+    assertEquals(16, archive.version());
     var old = new WorkspaceBackupService.Archive(10, archive.createdAt(), LegacyArchiveFixture.tables(archive, 10));
     byte[] legacy = BackupCrypto.encrypt(json.writeValueAsBytes(old), PASSWORD);
 

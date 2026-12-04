@@ -96,7 +96,7 @@ class AlternativeRecoveryTest {
         repository.saveAndFlush(scenario);
         byte[] encrypted = backup.exportBackup(PASSWORD);
         var archive = json.readValue(BackupCrypto.decrypt(encrypted, PASSWORD), WorkspaceBackupService.Archive.class);
-        assertEquals(13, archive.version());
+        assertEquals(16, archive.version());
         assertThrows(IllegalArgumentException.class, () -> backup.restore(encrypted, PASSWORD, CONFIRM));
         repository.deleteAll();
 
@@ -121,8 +121,11 @@ class AlternativeRecoveryTest {
         assertEquals(scenario.fingerprint, restored.fingerprint);
 
         repository.deleteAll();
-        var old = new WorkspaceBackupService.Archive(11, archive.createdAt(), LegacyArchiveFixture.tables(archive, 11));
-        backup.restore(BackupCrypto.encrypt(json.writeValueAsBytes(old), PASSWORD), PASSWORD, CONFIRM);
-        assertEquals(0, repository.count());
+        for (int version : List.of(11, 13)) {
+            var old = new WorkspaceBackupService.Archive(version, archive.createdAt(), LegacyArchiveFixture.tables(archive, version));
+            backup.restore(BackupCrypto.encrypt(json.writeValueAsBytes(old), PASSWORD), PASSWORD, CONFIRM);
+            assertEquals(version == 13 ? 1 : 0, repository.count());
+            repository.deleteAll();
+        }
     }
 }

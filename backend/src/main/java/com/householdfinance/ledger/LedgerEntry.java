@@ -8,6 +8,7 @@ import java.util.List;
     name = "ledger_entries",
     uniqueConstraints = @UniqueConstraint(columnNames = {"account_id", "reference"}))
 public class LedgerEntry {
+  @Column(length=80) public String reviewedMerchant;
   @Column(length=36) public String categoryId;
   @Convert(converter = CategoryAllocations.Storage.class)
   @Column(length = 18000)

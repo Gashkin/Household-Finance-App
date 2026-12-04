@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { ledger, type Position, type Audit } from '../api/ledger';
+import LocalSuggestions from './LocalSuggestions';
 import { ActivitySplitEditor, canSplit, SplitRefundLink, type SplitEntry } from './ActivitySplitEditor';
 import { todayInDublin } from '../domain/dates';
 import { money } from '../domain/money';
 
 type Category={id:string;revision:number;name:string;parentId:string|null;retired:boolean;budgetEuro:string};
 type Rule={id:string;revision:number;description:string;categoryId:string;approved:boolean};
-type Item={accountId:string;accountName:string;revision:number;entry:SplitEntry;issues:string[];risk:string;suggestion:{categoryId:string|null;confidence:string;explanation:string}};
+type Item={accountId:string;accountName:string;revision:number;entry:SplitEntry&{reviewedMerchant?:string};issues:string[];risk:string;suggestion:{categoryId:string|null;confidence:string;explanation:string}};
 type Guide={guide:{throughDate:string;unresolved:number;checks:string[];monthSpendingMinor:number;budgetMinor:number;completedReviews:{id:string;payload:string}[]};auditCount:number};
 
 export default function ActivityReviewWorkspace(){
@@ -21,6 +22,10 @@ export default function ActivityReviewWorkspace(){
  const allocatedCredit=(linkType==='REFUND'||linkType==='REVERSAL') &&
    !!current && current.entry.amountMinor>0 && !!counterpart?.entry.allocations.length;
  const generation=useRef(0);
+ const categoryVersion=useRef(0);
+ const selectedVersion=categoryVersion.current;
+ const loadedVersion=generation.current;
+ const [modelPrefill,setModelPrefill]=useState(false);
  async function load(){
    const version=++generation.current;
    const q=new URLSearchParams({from,to:date});if(account)q.set('account',account);if(issue)q.set('issue',issue);if(risk)q.set('risk',risk);
@@ -53,7 +58,7 @@ export default function ActivityReviewWorkspace(){
    if(v.expectedMinor!==undefined)return 'Booked balance '+money(Number(v.expectedMinor));
    return 'Recorded source-backed decision; expand full evidence for its details';
  }
- function choose(i:Item){setSplitId('');setSelected(i.entry.id);setCategory(i.entry.categoryId||i.suggestion.categoryId||'');setState(i.entry.reviewState==='CONFIRMED'?'CONFIRMED':'PROVISIONAL');setOther(i.entry.linkedEntryId||'');setReason('');setOffer(false);setHistory([]);}
+ function choose(i:Item){setSplitId('');categoryVersion.current++;setModelPrefill(false);setSelected(i.entry.id);setCategory(i.entry.categoryId||i.suggestion.categoryId||'');setState(i.entry.reviewState==='CONFIRMED'?'CONFIRMED':'PROVISIONAL');setOther(i.entry.linkedEntryId||'');setReason('');setOffer(false);setHistory([]);}
  function categoryEdit(c?:Category){setEditCategory(c?.id||'');setName(c?.name||'');setParent(c?.parentId||'');setBudget(c?.budgetEuro||'0.00');setRetired(c?.retired||false);setMerge('');}
  return <section className="activity-review" aria-label="Activity review"><h2>Review &amp; reconcile</h2>
  <p>Resolve source-backed activity, then complete a dated review. Suggestions stay provisional until you confirm them. Transfers and card settlements require both booked sides.</p>
@@ -74,7 +79,17 @@ export default function ActivityReviewWorkspace(){
    {current.entry.linkedEntryId?'Review original split':current.entry.allocations.length?'Review split':'Split purchase'}
  </button>}
  {splitId&&<ActivitySplitEditor key={splitId} id={splitId} categories={categories} onSaved={load}/>}
- {!current.entry.allocations.length&&<><label>Category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">Choose category</option>{categories.filter(c=>!c.retired).map(c=><option key={c.id} value={c.id}>{c.parentId?label(c.parentId)+' / ':''}{c.name}</option>)}</select></label>
+ {!current.entry.allocations.length&&<> {current.entry.reviewedMerchant&&<p>Reviewed merchant: {current.entry.reviewedMerchant}</p>}
+ <LocalSuggestions key={current.entry.id+':'+current.revision} id={current.entry.id} revision={current.revision} applyCategory={id=>{
+   if(categoryVersion.current===selectedVersion && generation.current===loadedVersion && !category){
+     setCategory(id);setModelPrefill(true);
+   }
+ }} dismissCategory={()=>{if(modelPrefill){setCategory('');setModelPrefill(false);}}} refresh={load}/>
+ <p>{modelPrefill ? "Local model suggested a category. Review it before confirming." : current.suggestion.explanation}</p>
+ <label>Category<select value={category} onChange={e=>{categoryVersion.current++;setModelPrefill(false);setCategory(e.target.value);}}><option value="">Choose category</option>{categories.filter(c=>!c.retired).map(c=><option key={c.id} value={c.id}>{c.parentId?label(c.parentId)+' / ':''}{c.name}</option>)}</select></label>
+ {(modelPrefill||current.suggestion.categoryId)&&current.entry.reviewState!=='CONFIRMED'&&<button disabled={!category}
+   onClick={()=>run(()=>ledger('/review/activity/'+selected,{revision:current.revision,categoryId:category,state:'CONFIRMED',
+     reason:'Owner confirmed the selected category during activity review',offerRule:false},'PUT'),'Category confirmed')}>Confirm category</button>}
  <label>Review state<select value={state} onChange={e=>setState(e.target.value)}><option>PROVISIONAL</option><option>CONFIRMED</option></select></label>
  </>}
  <label>Review reason / source<input value={reason} maxLength={200} onChange={e=>setReason(e.target.value)}/></label>

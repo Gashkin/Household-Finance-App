@@ -33,7 +33,7 @@ public class WorkspaceBackupService {
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
     static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
     // Format 12 was allocated to another story. A backup must have an unambiguous schema.
-    static final int CURRENT_FORMAT = 13;
+    static final int CURRENT_FORMAT = 16;
     static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
@@ -170,7 +170,7 @@ public class WorkspaceBackupService {
             case 8 -> V8_TABLES;
             case 9, 10 -> V10_TABLES;
             case 11 -> V11_TABLES;
-            case CURRENT_FORMAT -> ALL_TABLES;
+            case 13, CURRENT_FORMAT -> ALL_TABLES;
             default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
@@ -180,6 +180,7 @@ public class WorkspaceBackupService {
         for (String table : restoreTables) {
             TableData data = archive.tables().get(table);
             var expected=columns(table);
+            if(archive.version()<16 && table.equals("LEDGER_ENTRIES"))expected=expected.stream().filter(c -> !c.equals("REVIEWED_MERCHANT")).toList();
             if(archive.version()<10 && table.equals("LEDGER_ENTRIES"))
                 expected=expected.stream().filter(c -> !Set.of("ALLOCATIONS","ALLOCATION_REVISION").contains(c)).toList();
             if(archive.version()<7 && table.equals("LEDGER_ENTRIES"))expected=expected.stream().filter(c -> !Set.of("CATEGORY_ID","REVIEW_STATE","LINKED_ENTRY_ID","LINK_TYPE").contains(c)).toList();
@@ -323,7 +324,7 @@ public class WorkspaceBackupService {
             catch(RuntimeException e){throw new IllegalArgumentException("Invalid recovery identity revision");}
             if(id.equals("owner") && !name.equals("owner"))throw new IllegalArgumentException("Invalid recovery custodian");
         }
-        if (archive.version() == CURRENT_FORMAT)
+        if (archive.version() >= 13)
             validateAlternatives(archive.tables().get("FORECAST_ALTERNATIVES"), ids);
         if(ids.isEmpty())ids.add("owner"); // Older direct-service archives contained no login catalogue.
         if(archive.version()>=6){
