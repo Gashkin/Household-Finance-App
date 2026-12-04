@@ -68,7 +68,7 @@ class CategorySplitRecoveryTest {
       assertRestored(app,account,purchaseId,refundId,periodId,groceryId);
       current = backup.exportBackup(PASSPHRASE);
       var saved = archive(json,current);
-      assertEquals(11,saved.version());
+      assertEquals(13,saved.version());
       var tables = new LinkedHashMap<>(saved.tables());
       var entries = tables.get("LEDGER_ENTRIES");
       int id = entries.columns().indexOf("ID"), allocations = entries.columns().indexOf("ALLOCATIONS");
