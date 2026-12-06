@@ -96,7 +96,8 @@ class HouseholdAccessTest {
     List<String> paths=new ArrayList<>();
     modules.forEach(m->m.path("pages").forEach(p->paths.add(p.path("path").asText())));
     assertTrue(paths.contains("/workspaces/planning/claims"));
-    assertEquals(19,paths.size());
+    assertEquals(20,paths.size());
+    assertTrue(paths.contains("/workspaces/overview/net-worth"));
     assertEquals(19,new HashSet<>(paths).size());
     for(String path:paths)
       mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
@@ -121,6 +122,9 @@ class HouseholdAccessTest {
     Cookie reader=login("navigator",MEMBER);
     assertEquals(List.of("overview","activity","planning","settings"),moduleIds(reader));
     mvc.perform(send("GET","/api/access/users",reader,null)).andExpect(status().isOk());
+    mvc.perform(send("GET","/api/net-worth?from="+today+"&to="+today+"&scope=SHARED",reader,null)).andExpect(status().isOk());
+    mvc.perform(send("GET","/api/net-worth/editor",reader,null)).andExpect(status().isForbidden());
+    mvc.perform(send("PUT","/api/net-worth/holdings/"+UUID.randomUUID(),reader,Map.of())).andExpect(status().isForbidden());
     mvc.perform(send("GET","/api/forecast",reader,null)).andExpect(status().isOk());
     mvc.perform(send("POST","/api/forecast",reader,Map.of())).andExpect(status().isForbidden());
     mvc.perform(send("POST","/api/ledger/debts",reader,Map.of())).andExpect(status().isForbidden());

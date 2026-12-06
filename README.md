@@ -14,6 +14,8 @@ the comparison itself is not saved. See [the journey and API notes](product/date
 
 Open **Overview → Money position** for the current position. Use the [workspace navigation guide](product/stories/module-navigation.md) to find other pages and see which roles can use them.
 
+**Overview → Net worth** compares booked balances and dated external valuations. [Valuations, sharing and historical comparisons](product/stories/net-worth.md).
+
 **Spending & purchases** gives named members a shared-only spending report, personal purchase plans, auditable shared requests, explicit actual-transaction matching and local preferences. [Setup, financial rules, permissions and recovery](product/stories/member-spending.md).
 
 **Plan ahead** maintains recurring bills and expected income, reviews explicit payment matches and explains six-month household/account cash risk. Existing dated/manual plans remain available separately. [Schedules, payroll, CSV updates and recovery](product/stories/recurring-bills.md).

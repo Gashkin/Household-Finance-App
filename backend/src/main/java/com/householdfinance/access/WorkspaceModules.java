@@ -34,7 +34,7 @@ public final class WorkspaceModules {
 
   private enum Module {
     OVERVIEW("overview", "Overview", Grant.READ, new Item("money", "Money position"),
-        new Item("reports", "Reports")),
+        new Item("reports", "Reports"), new Item("net-worth", "Net worth")),
     ACTIVITY("activity", "Activity", Grant.READ,
         new Item("member", "Spending & purchases"),
         new Item("review", "Review & reconcile", Grant.EDIT)),
@@ -147,6 +147,7 @@ public final class WorkspaceModules {
     if (within(path, "/api/debt-scenarios") || within(path, "/api/cash-position") ||
         within(path, "/api/ledger/debts")) return DEBT;
     if (within(path, "/api/evidence-intake")) return INTAKE;
+    if (within(path, "/api/net-worth")) return POSITION;
     if (POSITION_PATHS.contains(path) || within(path, "/api/ledger/accounts")) return POSITION;
     return null;
   }

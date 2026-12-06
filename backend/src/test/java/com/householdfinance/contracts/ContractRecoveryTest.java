@@ -148,7 +148,7 @@ class ContractRecoveryTest {
       currentBackup = backup.exportBackup(PASSPHRASE);
       var json = app.getBean(ObjectMapper.class);
       var parsed = json.readValue(BackupCrypto.decrypt(currentBackup, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(15, parsed.version());
+      assertEquals(17, parsed.version());
       var v8 = com.householdfinance.workspace.LegacyArchiveFixture.tables(parsed,8);
       versionEightBackup = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(8, parsed.createdAt(), v8)), PASSPHRASE);
       var legacy = com.householdfinance.workspace.LegacyArchiveFixture.tables(parsed,7);

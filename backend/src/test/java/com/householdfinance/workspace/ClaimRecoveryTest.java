@@ -10,6 +10,7 @@ import com.householdfinance.access.OwnerFixture;
 import com.householdfinance.claims.ClaimService;
 import com.householdfinance.ledger.ActivityReviewService;
 import com.householdfinance.ledger.LedgerService;
+import com.householdfinance.ledger.NetWorthService;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -70,10 +71,13 @@ class ClaimRecoveryTest {
     assertEquals(3000L, result.uncertainMinor());
     assertEquals(4000L, result.disallowedMinor());
     assertEquals(43000L, app.getBean(LedgerService.class).position(today).cashMinor());
+    var wealth = app.getBean(NetWorthService.class);
+    assertEquals(1, wealth.editor().holdings().size());
+    assertEquals(900000L, wealth.history(wealth.editor().holdings().getFirst().id()).getFirst().amountMinor());
   }
 
   @Test void partialReceiptAndHistorySurviveRestartAndEncryptedRestore() throws Exception {
-    byte[] encrypted, brokenHistory, duplicateAllocation, inflatedClaim, legacy;
+    byte[] encrypted, brokenHistory, duplicateAllocation, inflatedClaim, legacy, netWorthLegacy, claimsLegacy;
     ClaimService.Save recorded;
     try (var app = open("source")) {
       var ledger = app.getBean(LedgerService.class);
@@ -93,18 +97,24 @@ class ClaimRecoveryTest {
       service.save(decision(id, 0, refs, List.of()));
       recorded = decision(id, 1, refs, List.of(new ClaimService.Allocation(receipt.id(), receipt.fingerprint(), 5000L)));
       service.save(recorded);
+      app.getBean(NetWorthService.class).create(UUID.randomUUID().toString(), new NetWorthService.Create(
+          "Synthetic property", NetWorthService.Kind.PROPERTY, null,
+          new NetWorthService.Valuation(today, "9000", "Synthetic valuation", true)));
       var json = app.getBean(ObjectMapper.class);
       encrypted = app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
       var archive = json.readValue(BackupCrypto.decrypt(encrypted, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(15, archive.version());
+      assertEquals(17, archive.version());
+      netWorthLegacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
+          14, archive.createdAt(), LegacyArchiveFixture.tables(archive, 14))), PASSPHRASE);
+      claimsLegacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
+          15, archive.createdAt(), LegacyArchiveFixture.tables(archive, 15))), PASSPHRASE);
       var tables = new LinkedHashMap<>(archive.tables());
       var revisions = tables.get("CLAIM_REVISIONS");
       int versionColumn = revisions.columns().indexOf("REVISION");
       var missingOriginal = revisions.rows().stream().filter(row -> !"1".equals(row.get(versionColumn))).toList();
       assertEquals(1, missingOriginal.size());
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), missingOriginal));
-      brokenHistory = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          15, archive.createdAt(), tables)), PASSPHRASE);
+      brokenHistory = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
       // Keep every revision internally consistent, but forge a second beneficiary for the same €50 receipt.
       var doubled = new ArrayList<>(revisions.rows());
       String otherClaim = UUID.randomUUID().toString();
@@ -120,8 +130,7 @@ class ClaimRecoveryTest {
         doubled.add(row);
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), doubled));
-      duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          15, archive.createdAt(), tables)), PASSPHRASE);
+      duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
       var inflated = new ArrayList<List<String>>();
       for (var original : revisions.rows()) {
         var row = new ArrayList<>(original);
@@ -134,8 +143,7 @@ class ClaimRecoveryTest {
         inflated.add(row);
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), inflated));
-      inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
-          15, archive.createdAt(), tables)), PASSPHRASE);
+      inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
       legacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           11, archive.createdAt(), LegacyArchiveFixture.tables(archive, 11))), PASSPHRASE);
     }
@@ -159,6 +167,22 @@ class ClaimRecoveryTest {
       var counts = app.getBean(WorkspaceBackupService.class).restore(legacy, PASSPHRASE, CONFIRM);
       assertEquals(0L, counts.get("CLAIM_REVISIONS"));
       assertTrue(app.getBean(ClaimService.class).workspace().claims().isEmpty());
+      assertEquals(43000L, app.getBean(LedgerService.class).position(today).cashMinor());
+    var wealth = app.getBean(NetWorthService.class);
+    assertEquals(1, wealth.editor().holdings().size());
+    assertEquals(900000L, wealth.history(wealth.editor().holdings().getFirst().id()).getFirst().amountMinor());
+    }
+    try (var app = open("net-worth-legacy")) {
+      var counts = app.getBean(WorkspaceBackupService.class).restore(netWorthLegacy, PASSPHRASE, CONFIRM);
+      assertEquals(0L, counts.get("CLAIM_REVISIONS"));
+      assertEquals(1, app.getBean(NetWorthService.class).editor().holdings().size());
+      assertEquals(43000L, app.getBean(LedgerService.class).position(today).cashMinor());
+    }
+    try (var app = open("claims-legacy")) {
+      var counts = app.getBean(WorkspaceBackupService.class).restore(claimsLegacy, PASSPHRASE, CONFIRM);
+      assertEquals(2L, counts.get("CLAIM_REVISIONS"));
+      assertEquals(0L, counts.get("WEALTH_HOLDINGS"));
+      assertEquals(5000L, app.getBean(ClaimService.class).workspace().claims().getFirst().receivedMinor());
       assertEquals(43000L, app.getBean(LedgerService.class).position(today).cashMinor());
     }
   }

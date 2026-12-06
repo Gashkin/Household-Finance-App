@@ -966,3 +966,13 @@ body {
 .payroll-workspace pre { max-height: 16rem; padding: .75rem; overflow: auto; white-space: pre-wrap; background: #f3f4f6; }
 .payroll-workspace { overflow-wrap: anywhere; }
 .payroll-workspace [role="alert"] { color: #991b1b; }
+
+.wealth-workspace { min-width: 0; }
+.wealth-workspace .report-panel { margin-block: 1rem; }
+.wealth-workspace small { display: block; font-weight: normal; overflow-wrap: anywhere; }
+.wealth-periods { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(14rem,100%),1fr)); gap: 1rem; }
+.wealth-periods section { border-inline-start: 3px solid #477663; padding-inline-start: 1rem; }
+.wealth-periods strong { font-size: 1.5rem; }
+.wealth-periods dd { margin-inline-start: 0; }
+.wealth-periods meter { width: 100%; }
+.wealth-workspace fieldset { min-width: 0; }
