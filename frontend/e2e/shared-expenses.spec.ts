@@ -6,7 +6,7 @@ const headers = { 'X-Workspace-Request': '1' };
 
 async function write(request: APIRequestContext, path: string, data: unknown, method = 'POST') {
   const response = await request.fetch(path, { method, headers, data });
-  expect(response.ok(), await response.text()).toBeTruthy();
+  expect(response.ok(), [method, path, response.status(), await response.text()].join(' ')).toBeTruthy();
   return response.status() === 204 ? undefined : response.json();
 }
 
@@ -22,7 +22,7 @@ test.afterEach(async ({ page, request }) => {
   await request.post('/api/workspace/lock', { headers });
 });
 
-test('propose, dispute, revise, accept and reverse a split without sharing the payer ledger', async ({ page, browser }, info) => {
+test('propose, dispute, revise, accept and reverse a split without sharing the payer ledger', async ({ page }, info) => {
   test.setTimeout(75_000);
   const api = page.request;
   const suffix = info.project.name + '-' + Date.now();
@@ -39,7 +39,12 @@ test('propose, dispute, revise, accept and reverse a split without sharing the p
   const payer = users.find((user: { username: string }) => user.username === payerName);
   await write(api, '/api/access/users/' + reader.id, { revision: reader.revision, roles: ['READER'], state: 'ACTIVE' }, 'PUT');
   await write(api, '/api/access/users/' + payer.id, { revision: payer.revision, roles: ['EDITOR'], state: 'ACTIVE' }, 'PUT');
-  await write(api, '/api/workspace/unlock', { username: payerName, password: payerPassword });
+  async function switchIdentity(name: string, pass: string) {
+    // All projects share one server with a finite workspace-session pool.
+    await write(api, '/api/workspace/lock', {});
+    await write(api, '/api/workspace/unlock', { username: name, password: pass });
+  }
+  await switchIdentity(payerName, payerPassword);
   const day = new Date().toISOString().slice(0, 10);
   const memo = 'Private synthetic bank merchant ' + username;
   const accountName = 'Private synthetic bank account ' + username;
@@ -78,63 +83,59 @@ test('propose, dispute, revise, accept and reverse a split without sharing the p
   await expect(page.getByRole('status')).toContainText('Proposal created');
   await expect(page.getByRole('region', { name: username, exact: true })).toContainText('€33.34');
 
-  const readerContext = await browser.newContext({
-    baseURL: 'http://127.0.0.1:4173', viewport: page.viewportSize() ?? undefined, isMobile: info.project.use.isMobile,
-  });
-  try {
-    await write(readerContext.request, '/api/workspace/unlock', { username, password });
-    const member = await readerContext.newPage();
-    await openSplits(member);
-    const detail = member.getByRole('article', { name: 'Shared expense detail' });
-    await expect(detail).toContainText('Household dinner');
-    await expect(detail).toContainText('€33.34');
-    await expect(detail).not.toContainText(accountName);
-    await expect(detail).not.toContainText('Private external guest');
-    await expect(member.getByRole('button', { name: 'New shared expense' })).toHaveCount(0);
-    const projected = await (await readerContext.request.get('/api/shared-expenses')).text();
-    expect(projected).not.toContain(account.id);
-    expect(projected).not.toContain(entry.id);
-    expect(projected).not.toContain(memo);
-    expect((await readerContext.request.get(activityPath)).ok()).toBeFalsy();
-
-    await member.getByRole('button', { name: 'Dispute share' }).click();
-    await expect(detail).toContainText('Disputed');
-    await page.getByRole('button', { name: 'Refresh shared expenses' }).click();
-    await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Disputed');
-    await page.getByRole('button', { name: 'Revise shares' }).click();
-    await page.getByLabel('Split method').selectOption('CUSTOM');
-    await page.getByLabel('Revision reason').fill('Private correction reason');
-    for (const [index, amount] of ['30.01','40.00','30.00'].entries())
-      await page.getByRole('group', { name: 'Participant ' + (index + 1) }).getByLabel('Share amount (€)').fill(amount);
-    await page.getByRole('button', { name: 'Save revised shares' }).click();
-    await expect(page.getByRole('status')).toContainText('Shares revised');
-    await member.getByRole('button', { name: 'Refresh shared expenses' }).click();
-    await expect(detail).toContainText('Proposed');
-    await member.getByText('Expense history', { exact: true }).click();
-    await expect(detail).not.toContainText('Private correction reason');
-    await member.getByRole('button', { name: 'Accept share' }).click();
-    await expect(detail).toContainText('Agreed');
-
-    await page.getByRole('button', { name: 'Refresh shared expenses' }).click();
-    await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Agreed');
-    await page.getByRole('button', { name: 'Record payment from ' + username }).click();
-    await page.getByLabel('Payment amount (€)').fill('10.00');
-    await page.getByLabel('Payment date').fill(day);
-    await page.getByLabel('Evidence note').fill('Private synthetic payment reference');
-    await page.getByRole('button', { name: 'Save payment' }).click();
-    await expect(page.getByRole('region', { name: username, exact: true })).toContainText('€30.00');
-    await member.getByRole('button', { name: 'Refresh shared expenses' }).click();
-    await expect(detail).toContainText('€30.00');
-    await expect(detail).not.toContainText('Private synthetic payment reference');
-    await page.getByRole('button', { name: 'Reverse payment' }).click();
-    await page.getByLabel('Reason').fill('Payment entered against wrong expense');
-    await page.getByRole('button', { name: 'Reverse payment' }).click();
-    await expect(page.getByRole('status')).toContainText('Payment reversed');
-    await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Reversed');
-    expect(await (await api.get('/api/ledger?asOf=' + day)).json()).toEqual(ledgerBefore);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  } finally {
-    await readerContext.request.post('/api/workspace/lock', { headers });
-    await readerContext.close();
+  async function switchWorkspace(name: string, pass: string) {
+    await switchIdentity(name, pass);
+    await openSplits(page);
   }
+
+  await switchWorkspace(username, password);
+  const detail = page.getByRole('article', { name: 'Shared expense detail' });
+  await expect(detail).toContainText('Household dinner');
+  await expect(detail).toContainText('€33.34');
+  await expect(detail).not.toContainText(accountName);
+  await expect(detail).not.toContainText('Private external guest');
+  await expect(page.getByRole('button', { name: 'New shared expense' })).toHaveCount(0);
+  const projected = await (await api.get('/api/shared-expenses')).text();
+  expect(projected).not.toContain(account.id);
+  expect(projected).not.toContain(entry.id);
+  expect(projected).not.toContain(memo);
+  expect((await api.get(activityPath)).ok()).toBeFalsy();
+
+  await page.getByRole('button', { name: 'Dispute share' }).click();
+  await expect(detail).toContainText('Disputed');
+  await switchWorkspace(payerName, payerPassword);
+  await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Disputed');
+  await page.getByRole('button', { name: 'Revise shares' }).click();
+  await page.getByLabel('Split method').selectOption('CUSTOM');
+  await page.getByLabel('Revision reason').fill('Private correction reason');
+  for (const [index, amount] of ['30.01','40.00','30.00'].entries())
+    await page.getByRole('group', { name: 'Participant ' + (index + 1) }).getByLabel('Share amount (€)').fill(amount);
+  await page.getByRole('button', { name: 'Save revised shares' }).click();
+  await expect(page.getByRole('status')).toContainText('Shares revised');
+  await switchWorkspace(username, password);
+  await expect(detail).toContainText('Proposed');
+  await page.getByText('Expense history', { exact: true }).click();
+  await expect(detail).not.toContainText('Private correction reason');
+  await page.getByRole('button', { name: 'Accept share' }).click();
+  await expect(detail).toContainText('Agreed');
+
+  await switchWorkspace(payerName, payerPassword);
+  await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Agreed');
+  await page.getByRole('button', { name: 'Record payment from ' + username }).click();
+  await page.getByLabel('Payment amount (€)').fill('10.00');
+  await page.getByLabel('Payment date').fill(day);
+  await page.getByLabel('Evidence note').fill('Private synthetic payment reference');
+  await page.getByRole('button', { name: 'Save payment' }).click();
+  await expect(page.getByRole('region', { name: username, exact: true })).toContainText('€30.00');
+  await switchWorkspace(username, password);
+  await expect(detail).toContainText('€30.00');
+  await expect(detail).not.toContainText('Private synthetic payment reference');
+  await switchWorkspace(payerName, payerPassword);
+  await page.getByRole('button', { name: 'Reverse payment' }).click();
+  await page.getByLabel('Reason').fill('Payment entered against wrong expense');
+  await page.getByRole('button', { name: 'Reverse payment' }).click();
+  await expect(page.getByRole('status')).toContainText('Payment reversed');
+  await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Reversed');
+  expect(await (await api.get('/api/ledger?asOf=' + day)).json()).toEqual(ledgerBefore);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
 });
