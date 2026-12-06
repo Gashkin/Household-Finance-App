@@ -16,6 +16,7 @@ export default function SharedExpenseEditor({ workspace, expense, save, cancel }
   const [id] = useState(() => expense?.id ?? crypto.randomUUID());
   const [purchaseId, setPurchase] = useState('');
   const [title, setTitle] = useState(expense?.title ?? '');
+  const [reason, setReason] = useState('');
   const [division, setDivision] = useState<Division>(expense?.division ?? 'EQUAL');
   const [drafts, setDrafts] = useState<Draft[]>(() => expense?.shares.map(share => ({
     rowId: share.key, key: share.key, person: share.memberId ?? 'external', label: share.label, amount: minorToInput(share.amountMinor),
@@ -41,7 +42,7 @@ export default function SharedExpenseEditor({ workspace, expense, save, cancel }
       });
       setError('');
       save(id, expense?.revision ?? 0, { action: expense ? 'REVISE' : 'PROPOSE',
-        title, division, shares, purchase: expense ? undefined : purchase.ref });
+        title, division, shares, purchase: expense ? undefined : purchase.ref, note: expense ? reason : undefined });
     } catch (failure) { setError((failure as Error).message); }
   }
   return <form className="payroll-card" onSubmit={submit}>
@@ -57,6 +58,9 @@ export default function SharedExpenseEditor({ workspace, expense, save, cancel }
       <label>Title shared with participants
         <input required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} />
       </label>
+      {expense && <label>Revision reason
+        <input required maxLength={160} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>}
       <label>Split method
         <select value={division} onChange={event => setDivision(event.target.value as Division)}>
           <option value="EQUAL">Equal shares</option><option value="CUSTOM">Custom amounts</option>

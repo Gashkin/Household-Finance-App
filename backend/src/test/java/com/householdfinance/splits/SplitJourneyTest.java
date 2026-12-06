@@ -41,7 +41,6 @@ class SplitJourneyTest {
     private String account;
     private String category;
     private String member;
-    private String third;
     private Pick me;
     private Pick other;
     private Pick external;
@@ -53,7 +52,6 @@ class SplitJourneyTest {
         category = reviews.category(null, new ActivityReviewService.CategoryInput(null,"Synthetic spending",null,
                 false,"0.00",null,REASON)).id();
         member = invite("synthetic-member");
-        third = invite("synthetic-third");
         me = new Pick(uuid(),"owner",null,null);
         other = new Pick(uuid(),member,null,null);
         external = new Pick(uuid(),null,"Unshared external label",null);
@@ -114,7 +112,7 @@ class SplitJourneyTest {
     }
     private Command revise(String id, long version, List<Pick> picks) {
         return new Command(id,version,uuid(),Action.REVISE,"Shared group dinner",null,Division.CUSTOM,picks,
-                null,null,null,null,null,null);
+                null,null,null,"Private revision explanation",null,null);
     }
     private Command settle(String id, long version, Ref evidence, long amount) {
         return new Command(id,version,uuid(),Action.SETTLE,null,null,null,null,other.key(),amount,DATE,
@@ -155,6 +153,7 @@ class SplitJourneyTest {
         assertEquals(2,expense(id).revision());
         splits.save(revise(id,2,List.of(amount(me,3001),amount(other,4000),amount(external,3000))));
         assertEquals(Response.PENDING,expense(id).shares().get(1).response());
+        assertEquals("Private revision explanation",expense(id).history().getLast().reason());
         var matched = settle(id,3,receipt(in),1000);
         splits.save(matched);
         assertEquals(3000,expense(id).shares().get(1).outstandingMinor());
@@ -176,8 +175,9 @@ class SplitJourneyTest {
             assertNull(view.purchase());
             result[0] = json.valueToTree(splits.workspace()).toString();
         });
-        for (String secret : List.of("Private",purchaseId,in,out,external.key(),external.label(),me.key()))
+        for (String secret : List.of("Private",purchaseId,in,out,external.key(),external.label(),me.key(),"Private revision explanation"))
             assertFalse(result[0].contains(secret),secret);
+        String third = invite("synthetic-third");
         as(third, () -> {
             assertTrue(splits.workspace().expenses().isEmpty());
             assertEquals(404,assertThrows(ResponseStatusException.class,() -> splits.save(change(id,5,Action.ACCEPT,other.key())))
@@ -192,7 +192,7 @@ class SplitJourneyTest {
 
     @Test void crossFeatureReservationsAndEncryptedRestoreRejectDuplicateEvidenceAtomically() throws Exception {
         String purchaseId = entry(account,"Private purchase","-100.01");
-        String receiptId = entry(account,"Ordinary credit","20.00");
+        String receiptId = entry(account,"Ordinary\tcredit","20.00");
         var cashBefore = ledger.position(DATE);
         var source = claims.workspace().sources().stream().filter(s -> s.id().equals(receiptId)).findFirst().orElseThrow();
         var allocation = new ClaimService.Allocation(receiptId,source.fingerprint(),500L);
@@ -225,6 +225,7 @@ class SplitJourneyTest {
         splits.save(payment);
         assertEquals(1834,expense(id).shares().get(1).outstandingMinor());
         assertEquals(Evidence.RECEIPT,expense(id).settlements().getFirst().evidence());
+        assertEquals("Ordinary credit",expense(id).settlements().getFirst().note());
         assertEquals(cashBefore,ledger.position(DATE));
     }
 
@@ -263,6 +264,25 @@ class SplitJourneyTest {
         assertEquals(3000,expense(replacement).shares().get(1).outstandingMinor());
     }
 
+    @Test void bookedFullAndPartialRefundsWithholdTheOriginalShare() {
+        String full = entry(account,"Fully refunded purchase","-100.01");
+        String partial = entry(account,"Partly refunded purchase","-100.01");
+        String id = uuid();
+        splits.save(propose(id,purchase(partial),me,other,external));
+        Ref fullSource = purchase(full);
+        String fullCredit = entry(account,"Full merchant refund","100.01");
+        String partialCredit = entry(account,"Partial merchant refund","15.00");
+        reviews.link(fullCredit,new ActivityReviewService.Link(revision(account),full,revision(account),"REFUND",REASON));
+        reviews.link(partialCredit,new ActivityReviewService.Link(revision(account),partial,revision(account),"REFUND",REASON));
+        conflict(() -> splits.save(propose(uuid(),fullSource,me,other,external)));
+        assertTrue(expense(id).purchaseStale());
+        assertNull(expense(id).shares().get(1).outstandingMinor());
+        conflict(() -> splits.save(settle(id,1,null,1000)));
+        assertEquals(1,expense(id).revision());
+        splits.save(change(id,1,Action.CANCEL,null));
+        assertTrue(expense(id).cancelled());
+    }
+
     @Test void simultaneousPaymentsCanOnlyUseTheReceiptOnce() throws Exception {
         String receiptId = entry(account,"One eligible receipt","20.00");
         String one = uuid(), two = uuid();
@@ -294,6 +314,7 @@ class SplitJourneyTest {
         var recorded = settle(id,1,null,500);
         splits.save(recorded);
         splits.save(reverse(id,2,recorded.operationId()));
+        String third = invite("synthetic-third");
         var replacement = new Pick(uuid(),third,null,4000L);
         splits.save(revise(id,3,List.of(amount(me,3001),replacement,amount(external,3000))));
         as(third, () -> {

@@ -47,7 +47,8 @@ final class SplitEvidence {
             where a.owner_id=? and e.status='BOOKED' and e.review_state='CONFIRMED'
               and abs(e.amount_minor) between 1 and ?
               and not exists (select 1 from ledger_entries r where r.linked_entry_id=e.id
-                       and r.link_type='REVERSAL' and r.status<>'VOID')
+                       and ((r.link_type='REVERSAL' and r.status<>'VOID')
+                            or (r.link_type='REFUND' and r.status='BOOKED')))
               and (
                 (e.kind='ACTIVITY' and e.link_type is null and e.linked_entry_id is null
                    and (e.amount_minor<0 or a.kind='CASH'))

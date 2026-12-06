@@ -27,7 +27,7 @@ export type Workspace = {
 };
 type Pick = { key: string; memberId: string | null; label?: string; amountMinor?: number };
 export type ActionInput =
-  | { action: 'PROPOSE' | 'REVISE'; title: string; division: Division; shares: Pick[]; purchase?: Ref }
+  | { action: 'PROPOSE' | 'REVISE'; title: string; division: Division; shares: Pick[]; purchase?: Ref; note?: string }
   | { action: 'ACCEPT' | 'DISPUTE'; shareKey: string }
   | { action: 'SETTLE'; shareKey: string; amountMinor: number; date?: string; note?: string; receipt?: Ref }
   | { action: 'REVERSE'; settlementId: string; note: string }

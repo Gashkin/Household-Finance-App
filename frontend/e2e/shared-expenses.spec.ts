@@ -95,12 +95,15 @@ test('propose, dispute, revise, accept and reverse a split without sharing the p
     await expect(page.getByRole('region', { name: username, exact: true })).toContainText('Disputed');
     await page.getByRole('button', { name: 'Revise shares' }).click();
     await page.getByLabel('Split method').selectOption('CUSTOM');
+    await page.getByLabel('Revision reason').fill('Private correction reason');
     for (const [index, amount] of ['30.01','40.00','30.00'].entries())
       await page.getByRole('group', { name: 'Participant ' + (index + 1) }).getByLabel('Share amount (€)').fill(amount);
     await page.getByRole('button', { name: 'Save revised shares' }).click();
     await expect(page.getByRole('status')).toContainText('Shares revised');
     await member.getByRole('button', { name: 'Refresh shared expenses' }).click();
     await expect(detail).toContainText('Proposed');
+    await member.getByText('Expense history', { exact: true }).click();
+    await expect(detail).not.toContainText('Private correction reason');
     await member.getByRole('button', { name: 'Accept share' }).click();
     await expect(detail).toContainText('Agreed');
 

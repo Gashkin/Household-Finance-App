@@ -144,8 +144,9 @@ public final class SplitRecovery {
         require(!before.cancelled() && now.purchase().equals(before.purchase()) && now.totalMinor() == before.totalMinor(),
                 "Recovered split changed its purchase");
         if (action == Action.REVISE) {
-            require(payer && !now.cancelled() && now.settlements().equals(before.settlements()),
-                    "Recovered revision changed recorded settlements");
+            require(payer && !now.cancelled() && label(snapshot.reason(),160)
+                    && now.settlements().equals(before.settlements()),
+                    "Invalid recovered revision reason or settlement history");
             for (Share share : now.shares()) {
                 var old = before.shares().stream().filter(s -> s.key().equals(share.key())).findFirst().orElse(null);
                 require(old == null || Objects.equals(old.memberId(),share.memberId()), "Recovered revision reassigned a share");

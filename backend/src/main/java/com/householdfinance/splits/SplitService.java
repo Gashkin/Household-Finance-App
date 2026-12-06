@@ -236,6 +236,10 @@ public class SplitService {
                 require(cmd.action() == Action.PROPOSE ? prior == null && validRef(cmd.purchase()) : prior != null,
                         "Choose a reviewed purchase for a new expense");
                 require(label(cmd.title(), 120), "Enter a short title that participants may see");
+                if (prior != null) {
+                    require(label(cmd.note(), 160), "Enter a short revision reason");
+                    reason = cmd.note().strip();
+                }
                 if (prior == null && rows(db, json, LATEST).stream().anyMatch(row -> row.payer().equals(payer)
                         && !row.snapshot().state().cancelled()
                         && row.snapshot().state().purchase().id().equals(purchase.ref().id())))
@@ -320,7 +324,8 @@ public class SplitService {
                 throw rejected(HttpStatus.CONFLICT, "This receipt is already reserved by a shared expense or reimbursement claim");
             require(cmd.amountMinor() <= receipt.amountMinor(), "Settlement exceeds the receipt amount");
             date = receipt.date();
-            note = receipt.description();
+            note = receipt.description().replaceAll("\\p{Cc}", " ").strip();
+            if (note.isBlank()) note = "Reviewed credit";
             kind = receipt.kind() == SplitEvidence.Kind.TRANSFER ? Evidence.TRANSFER : Evidence.RECEIPT;
         }
         require(date != null && !date.isBefore(purchaseDate), "Settlement date precedes the purchase");
