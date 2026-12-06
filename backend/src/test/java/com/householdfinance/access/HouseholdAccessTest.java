@@ -79,6 +79,7 @@ class HouseholdAccessTest {
       assertFalse(invoke("GET","/api/access/me",c,null,200).toString().contains("Backup & recovery"));
       mvc.perform(send("GET","/api/ledger?asOf="+today,c,null)).andExpect(status().is((bits&6)!=0?200:403));
       mvc.perform(send("GET","/api/payroll",c,null)).andExpect(status().is(editor?200:403));
+      mvc.perform(send("GET","/api/claims",c,null)).andExpect(status().is(editor?200:403));
       mvc.perform(send("GET","/api/access/users",c,null)).andExpect(status().is((bits&1)!=0?200:403));
       mvc.perform(send("POST","/api/ledger/accounts",c,Map.of("name","Own "+bits,"kind","CASH","openingDate",today,"openingEuro","1.00","source","Synthetic"))).andExpect(status().is((bits&2)!=0?200:403));
       mvc.perform(send("POST","/api/workspace/backup",c,Map.of("password","synthetic-archive-passphrase"))).andExpect(status().isForbidden());
@@ -94,9 +95,10 @@ class HouseholdAccessTest {
     var modules=invoke("GET","/api/access/me",owner,null,200).path("modules");
     List<String> paths=new ArrayList<>();
     modules.forEach(m->m.path("pages").forEach(p->paths.add(p.path("path").asText())));
-    assertEquals(19,paths.size());
+    assertTrue(paths.contains("/workspaces/planning/claims"));
+    assertEquals(20,paths.size());
     assertTrue(paths.contains("/workspaces/overview/net-worth"));
-    assertEquals(19,new HashSet<>(paths).size());
+    assertEquals(paths.size(),new HashSet<>(paths).size());
     for(String path:paths)
       mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
 

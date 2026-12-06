@@ -1,5 +1,6 @@
 package com.householdfinance.workspace;
 
+import com.householdfinance.claims.ClaimService;
 import com.householdfinance.ledger.CategoryAllocations;
 import com.householdfinance.forecast.AlternativeCalculator;
 import com.fasterxml.jackson.databind.*;
@@ -33,10 +34,11 @@ public class WorkspaceBackupService {
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
     static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
     static final List<String> WEALTH_TABLES = List.of("WEALTH_HOLDINGS", "WEALTH_VALUATIONS");
-    // Keep the scenario-only format readable and give the extended schema its own version.
-    static final int CURRENT_FORMAT = 14;
+    static final int CURRENT_FORMAT = 17;
     static final List<String> V13_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), WEALTH_TABLES.stream()).toList();
+    static final List<String> V14_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), WEALTH_TABLES.stream()).toList();
+    static final List<String> V15_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V14_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -55,6 +57,7 @@ public class WorkspaceBackupService {
         result.put("LEDGER_REVIEW_RECORDS",jdbc.queryForObject("SELECT COUNT(*) FROM LEDGER_REVIEW_RECORDS",Long.class));
         for (String table : CONTRACT_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         for (String table : PAYROLL_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
+        result.put("CLAIM_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM CLAIM_REVISIONS", Long.class));
         for (String table : WEALTH_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         result.put("FORECAST_ALTERNATIVES", jdbc.queryForObject("SELECT COUNT(*) FROM FORECAST_ALTERNATIVES", Long.class));
         return result;
@@ -174,6 +177,8 @@ public class WorkspaceBackupService {
             case 9, 10 -> V10_TABLES;
             case 11 -> V11_TABLES;
             case 13 -> V13_TABLES;
+            case 14 -> V14_TABLES;
+            case 15 -> V15_TABLES;
             case CURRENT_FORMAT -> ALL_TABLES;
             default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
@@ -220,7 +225,7 @@ public class WorkspaceBackupService {
             if(jdbc.queryForObject("SELECT COUNT(*) FROM HOUSEHOLD_USERS WHERE ID<>'owner'",Long.class)>0)throw new IllegalArgumentException("Recovery needs a fresh installation without other users");
             var identities=archive.tables().get("HOUSEHOLD_USERS");int id=identities.columns().indexOf("ID"),state=identities.columns().indexOf("STATE"),roles=identities.columns().indexOf("ROLES");
             validateIdentities(archive, identities);
-            if(archive.version()==14 && identities.rows().isEmpty() && !archive.tables().get("WEALTH_HOLDINGS").rows().isEmpty())
+            if(archive.tables().containsKey("WEALTH_HOLDINGS") && identities.rows().isEmpty() && !archive.tables().get("WEALTH_HOLDINGS").rows().isEmpty())
                 throw new IllegalArgumentException("Holding recovery requires its archived owner");
             if(!identities.rows().isEmpty()&&(identities.rows().stream().noneMatch(r -> "owner".equals(r.get(id)) && "ACTIVE".equals(r.get(state)))||identities.rows().stream().noneMatch(r -> "ACTIVE".equals(r.get(state)) && Arrays.asList(Objects.toString(r.get(roles),"").split(",")).contains("ADMIN"))))throw new IllegalArgumentException("Recovery must preserve the active recovery custodian and an administrator");
             if(identities.rows().isEmpty()){
@@ -244,12 +249,13 @@ public class WorkspaceBackupService {
                 for (int i=0; i<row.size(); i++) statement.setString(i+1,row.get(i));
             });
         }
-        if (archive.version() == 14) com.householdfinance.ledger.NetWorthService.validateRestored(jdbc);
+        if (archive.tables().containsKey("WEALTH_HOLDINGS")) com.householdfinance.ledger.NetWorthService.validateRestored(jdbc);
         if(archive.version()>=10) validateAllocationLinks();
         if (archive.version() >= 11) {
             com.householdfinance.payroll.PayrollService.validateRestored(jdbc);
             com.householdfinance.payroll.PayrollExtraction.validateRestored(jdbc);
         }
+        if (archive.tables().containsKey("CLAIM_REVISIONS")) ClaimService.validateRecovered(jdbc, json);
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");

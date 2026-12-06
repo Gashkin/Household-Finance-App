@@ -142,7 +142,7 @@ class NetWorthJourneyTest {
       }).toList();
       invalid.put(table, new WorkspaceBackupService.TableData(data.columns(), rows));
     }
-    var malformed = new WorkspaceBackupService.Archive(14,archive.createdAt(),invalid);
+    var malformed = new WorkspaceBackupService.Archive(17,archive.createdAt(),invalid);
     byte[] bad = BackupCrypto.encrypt(json.writeValueAsBytes(malformed),password);
     reset();
     assertThrows(IllegalArgumentException.class, () -> backup.restore(bad,password,confirm));
