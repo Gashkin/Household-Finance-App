@@ -6,8 +6,9 @@ const headers = { 'X-Workspace-Request': '1' };
 
 async function write(request: APIRequestContext, path: string, data: unknown, method = 'POST') {
   const response = await request.fetch(path, { method, headers, data });
-  expect(response.ok(), [method, path, response.status(), await response.text()].join(' ')).toBeTruthy();
-  return response.status() === 204 ? undefined : response.json();
+  const body = await response.text();
+  expect(response.ok(), [method, path, response.status(), body].join(' ')).toBeTruthy();
+  return body ? JSON.parse(body) : undefined;
 }
 
 async function openSplits(page: Page) {
