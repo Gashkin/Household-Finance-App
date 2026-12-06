@@ -25,13 +25,21 @@ test.afterEach(async ({ page, request }) => {
 test('propose, dispute, revise, accept and reverse a split without sharing the payer ledger', async ({ page, browser }, info) => {
   test.setTimeout(75_000);
   const api = page.request;
-  const username = 'split-' + info.project.name + '-' + Date.now();
+  const suffix = info.project.name + '-' + Date.now();
+  const username = 'split-reader-' + suffix;
+  const payerName = 'split-payer-' + suffix;
   const password = 'synthetic-split-reader-password';
-  const invitation = await write(api, '/api/access/invitations', { username });
-  await write(api, '/api/access/accept', { code: invitation.code, password, accepted: true });
+  const payerPassword = 'synthetic-split-editor-password';
+  for (const [name, pass] of [[username, password], [payerName, payerPassword]]) {
+    const invitation = await write(api, '/api/access/invitations', { username: name });
+    await write(api, '/api/access/accept', { code: invitation.code, password: pass, accepted: true });
+  }
   const users = await (await api.get('/api/access/users')).json();
   const reader = users.find((user: { username: string }) => user.username === username);
+  const payer = users.find((user: { username: string }) => user.username === payerName);
   await write(api, '/api/access/users/' + reader.id, { revision: reader.revision, roles: ['READER'], state: 'ACTIVE' }, 'PUT');
+  await write(api, '/api/access/users/' + payer.id, { revision: payer.revision, roles: ['EDITOR'], state: 'ACTIVE' }, 'PUT');
+  await write(api, '/api/workspace/unlock', { username: payerName, password: payerPassword });
   const day = new Date().toISOString().slice(0, 10);
   const memo = 'Private synthetic bank merchant ' + username;
   const accountName = 'Private synthetic bank account ' + username;
@@ -59,7 +67,7 @@ test('propose, dispute, revise, accept and reverse a split without sharing the p
   await page.getByLabel('Reviewed purchase').selectOption({ value: candidates.purchases.find(
     (source: { description: string }) => source.description === memo).ref.id });
   await page.getByLabel('Title shared with participants').fill('Household dinner');
-  await page.getByRole('group', { name: 'Participant 1' }).getByLabel('Person').selectOption('owner');
+  await page.getByRole('group', { name: 'Participant 1' }).getByLabel('Person').selectOption(payer.id);
   await page.getByRole('group', { name: 'Participant 2' }).getByLabel('Person').selectOption(reader.id);
   await page.getByRole('button', { name: 'Add participant' }).click();
   const external = page.getByRole('group', { name: 'Participant 3' });
