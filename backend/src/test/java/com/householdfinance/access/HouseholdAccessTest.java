@@ -98,7 +98,7 @@ class HouseholdAccessTest {
     assertTrue(paths.contains("/workspaces/planning/claims"));
     assertEquals(20,paths.size());
     assertTrue(paths.contains("/workspaces/overview/net-worth"));
-    assertEquals(19,new HashSet<>(paths).size());
+    assertEquals(paths.size(),new HashSet<>(paths).size());
     for(String path:paths)
       mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
 
