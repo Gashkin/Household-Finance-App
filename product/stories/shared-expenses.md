@@ -1,0 +1,13 @@
+# Shared expenses
+
+Open **Activity → Shared expenses**. The payer needs an editor role and a booked, confirmed expense from an account they own. Review the expense in **Activity → Review & reconcile** first.
+
+1. Choose **New shared expense**, select the reviewed purchase and enter a title suitable for sharing. Add named members or enter an external participant label. Add yourself if part of the purchase is your share.
+2. Choose equal shares or enter positive custom amounts that add up to the exact purchase amount. An equal €100.01 split between three people assigns €33.34, €33.34 and €33.33 in the order shown.
+3. Named participants can open the same workspace to accept or dispute their own share. Their view includes the payer, shared title, purchase total, their share and their own payment amounts and dates. Changing a share amount requires a new response. External labels have no sign-in or agreement state.
+4. Record a partial or full payment against a participant's outstanding share. A recorded payment and the participant's agreement are separate. Manual evidence needs a date and short reference. Choose a booked, reviewed credit in the payer's own cash account to match bank evidence explicitly. A matched credit is reserved for that payment, including any unused amount, and cannot also settle a reimbursement claim.
+5. For two accounts owned by the payer, use a transfer already linked in **Review & reconcile** and select its reviewed credit. Cross-owner payments can use manual evidence or a reviewed ordinary credit in the payer's account. The selected ledger entries retain their current spending, income and cash treatment. Shared expenses do not initiate payments.
+
+Use **Reverse payment** with a reason if you made a mistake or the payment evidence changed. Reverse active payments before cancelling a split. If purchase evidence was corrected, voided or reversed, confirm the corrected purchase in the ledger and create a fresh split after reversing and cancelling the old one. Unavailable evidence withholds the affected outstanding balance while preserving its prior history. The payer can view the full allocation and audit. Other participants see only the history associated with their own share.
+
+The workspace custodian can include shared expenses in an encrypted backup and restore them into an empty installation. Archive format 18 preserves revisions, agreement, reversals and receipt reservations. Older supported backups restore with an empty Shared expenses workspace. Restore validates identities, revisions, cent totals and receipt exclusivity before committing. Use synthetic data when testing the workflow.

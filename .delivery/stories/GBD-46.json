@@ -1,0 +1,52 @@
+{
+  "work_id": "GBD-46",
+  "page_id": "428d3419-fef0-81db-b129-f59aeb1e7fcb",
+  "branch": "story/46-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/splits/SplitService.java",
+      "contains": [
+        "receiptReserved",
+        "guardPlanMutation"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/splits/SplitRecovery.java",
+      "contains": [
+        "Recovered splits duplicate an active receipt"
+      ]
+    },
+    {
+      "path": "backend/src/main/resources/db/migration/V13__shared_expenses.sql",
+      "contains": [
+        "split_revisions"
+      ]
+    },
+    {
+      "path": "frontend/src/components/SharedExpensesWorkspace.tsx",
+      "contains": [
+        "Record payment from",
+        "Expense history"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/splits/SplitJourneyTest.java",
+      "contains": [
+        "simultaneousPaymentsCanOnlyUseTheReceiptOnce"
+      ]
+    },
+    {
+      "path": "frontend/e2e/shared-expenses.spec.ts",
+      "contains": [
+        "without sharing the payer ledger"
+      ]
+    },
+    {
+      "path": "product/stories/shared-expenses.md",
+      "contains": [
+        "€100.01",
+        "Archive format 18"
+      ]
+    }
+  ]
+}

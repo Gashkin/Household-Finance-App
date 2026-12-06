@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.householdfinance.access.AccessContext;
 import com.householdfinance.plans.DecisionPlanService;
 import com.householdfinance.workspace.WorkspaceBackupService;
+import com.householdfinance.splits.SplitService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -214,6 +215,19 @@ public class ClaimService {
         return new Workspace(claims,List.copyOf(sources.values()),options);
     }
 
+    /** Receipt references remain reserved until explicitly released, even if stale. */
+    public static Set<String> activeReceiptIds(JdbcTemplate db, ObjectMapper mapper, String owner) {
+        Set<String> result = new HashSet<>();
+        db.query(ALL_ROWS + """
+                c where c.owner_id=? and not exists
+                (select 1 from claim_revisions later where later.owner_id=c.owner_id
+                    and later.claim_id=c.claim_id and later.revision>c.revision)
+                """, rs -> {
+            for (Allocation receipt : decode(mapper,rs.getString("payload")).receipts()) result.add(receipt.id());
+        }, owner);
+        return result;
+    }
+
     /** Forecast reads current owner-scoped claims only. No plan, audit or candidate data leaves this endpoint. */
     public List<Outlook> outlook() {
         AccessContext.requireEdit();
@@ -296,6 +310,10 @@ public class ClaimService {
         if (s.revision() != revision) conflict("Claim changed. Reload before saving");
         if (s.planId()!=null) plans.get(s.planId());
         Map<String,Source> sources = sources(db,owner);
+        for (Allocation receipt : s.receipts()) {
+            if (SplitService.receiptReserved(db, json, owner, receipt.id()))
+                conflict("Receipt is already reserved by a shared expense");
+        }
         verifyEvidence(s,sources,history,prior.isEmpty() ? null : prior.getLast().value());
         String payload;
         try { payload=json.writeValueAsString(s); }

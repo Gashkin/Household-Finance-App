@@ -37,6 +37,7 @@ public final class WorkspaceModules {
         new Item("reports", "Reports"), new Item("net-worth", "Net worth")),
     ACTIVITY("activity", "Activity", Grant.READ,
         new Item("member", "Spending & purchases"),
+        new Item("shared-expenses", "Shared expenses"),
         new Item("review", "Review & reconcile", Grant.EDIT)),
     PLANNING("planning", "Planning", Grant.READ,
         new Item("forecast", "Plan ahead", Grant.EDIT),
@@ -135,7 +136,7 @@ public final class WorkspaceModules {
     if (within(path, "/planner") || within(path, "/imports") ||
         within(path, "/migration") || within(path, "/reports")) return LEGACY;
     if (within(path, "/api/banking") || within(path, "/api/bank-sandbox")) return BANKING;
-    if (within(path, "/api/member")) return MEMBER;
+    if (within(path, "/api/member") || path.equals("/api/shared-expenses")) return MEMBER;
     if (within(path, "/api/ledger/review") ||
         (within(path, "/api/ledger/accounts") && path.endsWith("/reopen"))) return REVIEW;
     if (within(path, "/api/payroll") || within(path, "/api/claims")) return PRIVATE_PLANNING;

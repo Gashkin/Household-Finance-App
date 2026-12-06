@@ -1,6 +1,7 @@
 package com.householdfinance.workspace;
 
 import com.householdfinance.claims.ClaimService;
+import com.householdfinance.splits.SplitRecovery;
 import com.householdfinance.ledger.CategoryAllocations;
 import com.householdfinance.forecast.AlternativeCalculator;
 import com.fasterxml.jackson.databind.*;
@@ -34,11 +35,12 @@ public class WorkspaceBackupService {
     static final List<String> PAYROLL_TABLES = List.of("PAYROLL_SLIPS", "PAYROLL_BASELINES", "PAYROLL_LAYOUTS");
     static final List<String> V11_TABLES = java.util.stream.Stream.concat(V10_TABLES.stream(), PAYROLL_TABLES.stream()).toList();
     static final List<String> WEALTH_TABLES = List.of("WEALTH_HOLDINGS", "WEALTH_VALUATIONS");
-    static final int CURRENT_FORMAT = 17;
+    static final int CURRENT_FORMAT = 18;
     static final List<String> V13_TABLES = java.util.stream.Stream.concat(V11_TABLES.stream(), java.util.stream.Stream.of("FORECAST_ALTERNATIVES")).toList();
     static final List<String> V14_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), WEALTH_TABLES.stream()).toList();
     static final List<String> V15_TABLES = java.util.stream.Stream.concat(V13_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
-    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V14_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
+    static final List<String> V17_TABLES = java.util.stream.Stream.concat(V14_TABLES.stream(), java.util.stream.Stream.of("CLAIM_REVISIONS")).toList();
+    static final List<String> ALL_TABLES = java.util.stream.Stream.concat(V17_TABLES.stream(), java.util.stream.Stream.of("SPLIT_REVISIONS")).toList();
     public record TableData(List<String> columns, List<List<String>> rows) {}
     public record Archive(int version, String createdAt, Map<String, TableData> tables) {}
     private final JdbcTemplate jdbc;
@@ -60,6 +62,7 @@ public class WorkspaceBackupService {
         result.put("CLAIM_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM CLAIM_REVISIONS", Long.class));
         for (String table : WEALTH_TABLES) result.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class));
         result.put("FORECAST_ALTERNATIVES", jdbc.queryForObject("SELECT COUNT(*) FROM FORECAST_ALTERNATIVES", Long.class));
+        result.put("SPLIT_REVISIONS", jdbc.queryForObject("SELECT COUNT(*) FROM SPLIT_REVISIONS", Long.class));
         return result;
     }
     private List<String> columns(String table) {
@@ -155,6 +158,7 @@ public class WorkspaceBackupService {
     @Transactional(isolation=Isolation.SERIALIZABLE, rollbackFor=Exception.class)
     public Map<String, Long> restore(byte[] envelope, String password, String confirmation) {
         com.householdfinance.access.AccessContext.requireCustodian();
+        guardPlanMutation();
         if (!"RESTORE INTO EMPTY WORKSPACE".equals(confirmation)) throw new IllegalArgumentException("Explicit restore confirmation is required");
         checkSchema();
         if (counts().values().stream().anyMatch(n -> n != 0)) throw new IllegalArgumentException("Restore requires an empty workspace; existing records were kept");
@@ -179,6 +183,7 @@ public class WorkspaceBackupService {
             case 13 -> V13_TABLES;
             case 14 -> V14_TABLES;
             case 15 -> V15_TABLES;
+            case 17 -> V17_TABLES;
             case CURRENT_FORMAT -> ALL_TABLES;
             default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
@@ -256,6 +261,7 @@ public class WorkspaceBackupService {
             com.householdfinance.payroll.PayrollExtraction.validateRestored(jdbc);
         }
         if (archive.tables().containsKey("CLAIM_REVISIONS")) ClaimService.validateRecovered(jdbc, json);
+        if (archive.tables().containsKey("SPLIT_REVISIONS")) SplitRecovery.validate(jdbc, json);
         // Old archives have no identity fields: only the original owner inherits them.
         if(archive.version()<5){
             for(String table:List.of("LEDGER_ACCOUNTS","CASH_POSITION_SNAPSHOTS","DECISION_PLANS"))jdbc.update("UPDATE "+table+" SET OWNER_ID='owner' WHERE OWNER_ID IS NULL");
