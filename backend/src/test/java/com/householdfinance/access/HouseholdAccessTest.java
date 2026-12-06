@@ -96,14 +96,15 @@ class HouseholdAccessTest {
     List<String> paths=new ArrayList<>();
     modules.forEach(m->m.path("pages").forEach(p->paths.add(p.path("path").asText())));
     assertTrue(paths.contains("/workspaces/planning/claims"));
-    assertEquals(20,paths.size());
+    assertTrue(paths.contains("/workspaces/activity/shared-expenses"));
+    assertEquals(21,paths.size());
     assertTrue(paths.contains("/workspaces/overview/net-worth"));
     assertEquals(paths.size(),new HashSet<>(paths).size());
     for(String path:paths)
       mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
 
     Cookie none=enrol("navigator");
-    for(String path:List.of("/api/member","/api/ledger/review/categories","/api/forecast",
+    for(String path:List.of("/api/member","/api/shared-expenses","/api/ledger/review/categories","/api/forecast",
         "/api/ledger/debts","/api/access/users","/api/mcp"))
       mvc.perform(send("GET",path,none,null)).andExpect(status().isForbidden());
     mvc.perform(send("GET","/api/ledger/new-module",owner,null)).andExpect(status().isForbidden());
@@ -126,6 +127,9 @@ class HouseholdAccessTest {
     mvc.perform(send("GET","/api/net-worth/editor",reader,null)).andExpect(status().isForbidden());
     mvc.perform(send("PUT","/api/net-worth/holdings/"+UUID.randomUUID(),reader,Map.of())).andExpect(status().isForbidden());
     mvc.perform(send("GET","/api/forecast",reader,null)).andExpect(status().isOk());
+    mvc.perform(send("GET","/api/shared-expenses",reader,null)).andExpect(status().isOk());
+    mvc.perform(send("POST","/api/shared-expenses",reader,Map.of("id",UUID.randomUUID(),
+        "revision",0,"operationId",UUID.randomUUID(),"action","PROPOSE"))).andExpect(status().isForbidden());
     mvc.perform(send("POST","/api/forecast",reader,Map.of())).andExpect(status().isForbidden());
     mvc.perform(send("POST","/api/ledger/debts",reader,Map.of())).andExpect(status().isForbidden());
     mvc.perform(send("POST","/api/ledger/review/complete",reader,Map.of())).andExpect(status().isForbidden());
