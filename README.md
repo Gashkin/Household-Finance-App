@@ -18,6 +18,8 @@ Open **Overview → Money position** for the current position. Use the [workspac
 
 **Spending & purchases** gives named members a shared-only spending report, personal purchase plans, auditable shared requests, explicit actual-transaction matching and local preferences. [Setup, financial rules, permissions and recovery](product/stories/member-spending.md).
 
+**Activity → Shared expenses** lets a payer propose a split, record member responses and match partial payments to reviewed ledger evidence. [Splits, settlements and recovery](product/stories/shared-expenses.md).
+
 **Plan ahead** maintains recurring bills and expected income, reviews explicit payment matches and explains six-month household/account cash risk. Existing dated/manual plans remain available separately. [Schedules, payroll, CSV updates and recovery](product/stories/recurring-bills.md).
 
 **Planning → Claims & reimbursements** tracks submitted expenses, partial approvals and the reviewed bank receipts that settle them. [Claims walkthrough](product/stories/reimbursements.md).

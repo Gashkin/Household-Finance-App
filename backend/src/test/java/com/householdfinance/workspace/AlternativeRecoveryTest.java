@@ -96,7 +96,7 @@ class AlternativeRecoveryTest {
         repository.saveAndFlush(scenario);
         byte[] encrypted = backup.exportBackup(PASSWORD);
         var archive = json.readValue(BackupCrypto.decrypt(encrypted, PASSWORD), WorkspaceBackupService.Archive.class);
-        assertEquals(17, archive.version());
+        assertEquals(18, archive.version());
         assertThrows(IllegalArgumentException.class, () -> backup.restore(encrypted, PASSWORD, CONFIRM));
         repository.deleteAll();
 

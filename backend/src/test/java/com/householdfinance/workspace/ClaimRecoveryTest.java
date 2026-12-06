@@ -77,7 +77,7 @@ class ClaimRecoveryTest {
   }
 
   @Test void partialReceiptAndHistorySurviveRestartAndEncryptedRestore() throws Exception {
-    byte[] encrypted, brokenHistory, duplicateAllocation, inflatedClaim, legacy, netWorthLegacy, claimsLegacy;
+    byte[] encrypted, brokenHistory, duplicateAllocation, inflatedClaim, legacy, netWorthLegacy, claimsLegacy, previousFormat;
     ClaimService.Save recorded;
     try (var app = open("source")) {
       var ledger = app.getBean(LedgerService.class);
@@ -103,7 +103,9 @@ class ClaimRecoveryTest {
       var json = app.getBean(ObjectMapper.class);
       encrypted = app.getBean(WorkspaceBackupService.class).exportBackup(PASSPHRASE);
       var archive = json.readValue(BackupCrypto.decrypt(encrypted, PASSPHRASE), WorkspaceBackupService.Archive.class);
-      assertEquals(17, archive.version());
+      assertEquals(18, archive.version());
+      previousFormat = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
+          17, archive.createdAt(), LegacyArchiveFixture.tables(archive, 17))), PASSPHRASE);
       netWorthLegacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           14, archive.createdAt(), LegacyArchiveFixture.tables(archive, 14))), PASSPHRASE);
       claimsLegacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
@@ -114,7 +116,7 @@ class ClaimRecoveryTest {
       var missingOriginal = revisions.rows().stream().filter(row -> !"1".equals(row.get(versionColumn))).toList();
       assertEquals(1, missingOriginal.size());
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), missingOriginal));
-      brokenHistory = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
+      brokenHistory = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(archive.version(), archive.createdAt(), tables)), PASSPHRASE);
       // Keep every revision internally consistent, but forge a second beneficiary for the same €50 receipt.
       var doubled = new ArrayList<>(revisions.rows());
       String otherClaim = UUID.randomUUID().toString();
@@ -130,7 +132,7 @@ class ClaimRecoveryTest {
         doubled.add(row);
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), doubled));
-      duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
+      duplicateAllocation = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(archive.version(), archive.createdAt(), tables)), PASSPHRASE);
       var inflated = new ArrayList<List<String>>();
       for (var original : revisions.rows()) {
         var row = new ArrayList<>(original);
@@ -143,7 +145,7 @@ class ClaimRecoveryTest {
         inflated.add(row);
       }
       tables.put("CLAIM_REVISIONS", new WorkspaceBackupService.TableData(revisions.columns(), inflated));
-      inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(17, archive.createdAt(), tables)), PASSPHRASE);
+      inflatedClaim = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(archive.version(), archive.createdAt(), tables)), PASSPHRASE);
       legacy = BackupCrypto.encrypt(json.writeValueAsBytes(new WorkspaceBackupService.Archive(
           11, archive.createdAt(), LegacyArchiveFixture.tables(archive, 11))), PASSPHRASE);
     }
@@ -161,6 +163,11 @@ class ClaimRecoveryTest {
       assertEquals("Claimed amount exceeds the linked expenses", overclaim.getMessage());
       assertEquals(empty, backups.counts());
       assertEquals(2L, backups.restore(encrypted, PASSPHRASE, CONFIRM).get("CLAIM_REVISIONS"));
+      verifyPartial(app, recorded);
+    }
+    try (var app = open("previous-format")) {
+      var counts = app.getBean(WorkspaceBackupService.class).restore(previousFormat, PASSPHRASE, CONFIRM);
+      assertEquals(0L, counts.get("SPLIT_REVISIONS"));
       verifyPartial(app, recorded);
     }
     try (var app = open("legacy")) {

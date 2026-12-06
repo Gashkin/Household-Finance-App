@@ -5,6 +5,7 @@ const modules = {
   'Reports': 'Overview',
   'Net worth': 'Overview',
   'Spending & purchases': 'Activity',
+  'Shared expenses': 'Activity',
   'Review & reconcile': 'Activity',
   'Plan ahead': 'Planning',
   'Budgets & allocations': 'Planning',

@@ -27,6 +27,7 @@ import ReportsWorkspace from './components/ReportsWorkspace';
 import WorkspaceRecovery from './components/WorkspaceRecovery';
 
 const ClaimsWorkspace = lazy(() => import('./components/ClaimsWorkspace'));
+const SharedExpensesWorkspace = lazy(() => import('./components/SharedExpensesWorkspace'));
 
 function currentRoute() {
   return {
@@ -139,6 +140,9 @@ function App() {
       case 'net-worth': return <NetWorthWorkspace />;
       case 'reports': return <ReportsWorkspace />;
       case 'member': return <MemberWorkspace />;
+      case 'shared-expenses': return <Suspense fallback={<p>Loading shared expenses…</p>}>
+        <SharedExpensesWorkspace openReview={() => openItem('review')} />
+      </Suspense>;
       case 'review': return <ActivityReviewWorkspace />;
       case 'forecast': return <PlanAheadWorkspace openClaim={id => openItem('claims', id)} />;
       case 'claims': return <Suspense fallback={<p>Loading claims…</p>}>
