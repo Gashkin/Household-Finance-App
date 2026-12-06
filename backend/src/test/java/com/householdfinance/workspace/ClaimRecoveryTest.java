@@ -168,9 +168,7 @@ class ClaimRecoveryTest {
       assertEquals(0L, counts.get("CLAIM_REVISIONS"));
       assertTrue(app.getBean(ClaimService.class).workspace().claims().isEmpty());
       assertEquals(43000L, app.getBean(LedgerService.class).position(today).cashMinor());
-    var wealth = app.getBean(NetWorthService.class);
-    assertEquals(1, wealth.editor().holdings().size());
-    assertEquals(900000L, wealth.history(wealth.editor().holdings().getFirst().id()).getFirst().amountMinor());
+      assertTrue(app.getBean(NetWorthService.class).editor().holdings().isEmpty());
     }
     try (var app = open("net-worth-legacy")) {
       var counts = app.getBean(WorkspaceBackupService.class).restore(netWorthLegacy, PASSPHRASE, CONFIRM);
