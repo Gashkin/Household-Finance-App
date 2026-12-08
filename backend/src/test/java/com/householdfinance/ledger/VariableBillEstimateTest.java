@@ -20,8 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @org.junit.jupiter.api.extension.ExtendWith(OwnerFixture.class)
 class VariableBillEstimateTest {
- // No provider transport participates in this local-only feature.
- @org.springframework.test.context.bean.override.mockito.MockitoBean com.householdfinance.bank.SandboxGateway gateway;
  @Autowired VariableBillEstimates estimates;@Autowired CommitmentService bills;@Autowired LedgerService ledger;
  @Autowired ActivityReviewService review;@Autowired WorkspaceBackupService backups;@Autowired JdbcTemplate jdbc;
  @Autowired MockMvc mvc;@Autowired ObjectMapper json;@Autowired LedgerEntryRepository entries;
@@ -110,6 +108,23 @@ class VariableBillEstimateTest {
   backups.restore(archive,"synthetic-estimate-recovery-password","RESTORE INTO EMPTY WORKSPACE");assertEquals(history,estimates.load(target).history());assertEquals(1000L,target().amountMinor());
   assertThrows(IllegalArgumentException.class,()->VariableBillEstimates.validateRecovery("{\"decisions\":[{}]}",json));
  }
+
+ @Test void concurrentHttpDecisionsAcceptOnlyOnePreviewRevision()throws Exception{
+  seed("-9.00","-10.00","-11.00");var v=estimates.preview(selection());var before=invariant();
+  var login=mvc.perform(post("/api/workspace/unlock").header("Origin","http://127.0.0.1:5173").header("X-Workspace-Request","1").contentType("application/json").content("{\"password\":\"synthetic-bill-estimate-password\"}")).andExpect(status().isNoContent()).andReturn();
+  var cookie=login.getResponse().getCookie("workspace_session");
+  var first=request(v,"ACCEPT","10.00");var second=request(v,"ACCEPT","11.00");
+  var latch=new java.util.concurrent.CountDownLatch(1);var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+  try{
+   java.util.function.Function<VariableBillEstimates.Save,java.util.concurrent.Callable<Integer>> call=input->()->{
+    latch.await();return mvc.perform(post("/api/forecast/commitments/estimates/decision").cookie(cookie).header("Origin","http://127.0.0.1:5173").header("X-Workspace-Request","1").contentType("application/json").content(json.writeValueAsString(input))).andReturn().getResponse().getStatus();
+   };
+   var a=pool.submit(call.apply(first));var b=pool.submit(call.apply(second));latch.countDown();
+   assertEquals(Set.of(200,400),Set.of(a.get(20,java.util.concurrent.TimeUnit.SECONDS),b.get(20,java.util.concurrent.TimeUnit.SECONDS)));
+  }finally{pool.shutdownNow();}
+  assertEquals(1,estimates.load(target).history().size());assertEquals(before.get("entries"),entries.count());assertEquals(before.get("cash"),ledger.position(today).cashMinor());assertEquals(before.get("revision")+1,revision());
+ }
+
  @Test void strictAuthenticatedApiRejectsWrongTypesAndUnknownFields()throws Exception{
   var result=mvc.perform(post("/api/workspace/unlock").header("Origin","http://127.0.0.1:5173").header("X-Workspace-Request","1").contentType("application/json").content("{\"password\":\"synthetic-bill-estimate-password\"}")).andExpect(status().isNoContent()).andReturn();
   Cookie cookie=result.getResponse().getCookie("workspace_session");
