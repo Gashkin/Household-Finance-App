@@ -125,6 +125,19 @@ class VariableBillEstimateTest {
   assertEquals(1,estimates.load(target).history().size());assertEquals(before.get("entries"),entries.count());assertEquals(before.get("cash"),ledger.position(today).cashMinor());assertEquals(before.get("revision")+1,revision());
  }
 
+
+ @Test void cancellationKeepsAcceptedHistoryRecoveryAndVarianceReadable(){
+  seed("-9.00","-10.00","-11.00");target=schedule+"/"+today.plusMonths(1);
+  var v=estimates.preview(selection());var request=request(v,"ACCEPT","10.50");estimates.decide(request);
+  var scheduleRevision=bills.get().state().schedules().getFirst().revision();
+  bills.batch(new CommitmentService.Batch(revision(),id(),"Synthetic cancellation",List.of(new CommitmentService.Edit(schedule,scheduleRevision,today,true,null))));
+  assertEquals(1,estimates.load(target).history().size());assertEquals(1,estimates.decide(request).history().size());
+  var cancelledPreview=estimates.preview(selection());var before=invariant();
+  assertThrows(IllegalArgumentException.class,()->estimates.decide(request(cancelledPreview,"ACCEPT","11.00")));assertEquals(before,invariant());
+  match(target,payment(today,"-11.25"));var history=estimates.load(target).history();
+  assertEquals(1050L,history.getFirst().decision().acceptedMinor());assertEquals(1125L,history.getFirst().actualMinor());assertEquals(75L,history.getFirst().varianceMinor());
+ }
+
  @Test void strictAuthenticatedApiRejectsWrongTypesAndUnknownFields()throws Exception{
   var result=mvc.perform(post("/api/workspace/unlock").header("Origin","http://127.0.0.1:5173").header("X-Workspace-Request","1").contentType("application/json").content("{\"password\":\"synthetic-bill-estimate-password\"}")).andExpect(status().isNoContent()).andReturn();
   Cookie cookie=result.getResponse().getCookie("workspace_session");

@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class VariableBillEstimateRecoveryTest {
  @TempDir Path directory;
  ConfigurableApplicationContext start(String name){return new SpringApplicationBuilder(HouseholdFinanceApplication.class).web(WebApplicationType.NONE).run("--spring.datasource.url=jdbc:h2:file:"+directory.resolve(name)+";DB_CLOSE_ON_EXIT=FALSE","--workspace.password=synthetic-estimate-recovery-password","--spring.main.banner-mode=off","--logging.level.root=ERROR");}
- @Test void acceptedSnapshotAndAmountSurviveFileRestartEncryptedRestoreAndAnotherRestart(){
+ @Test void acceptedSnapshotAndAmountSurviveFileRestartEncryptedRestoreAndAnotherRestart()throws Exception{
   byte[] archive;List<VariableBillEstimates.Result> history;String target;var today=LocalDate.now(ZoneId.of("Europe/Dublin"));
   try(var app=start("source")){
    app.getBean(AccessService.class).ensureOwner();var bills=app.getBean(CommitmentService.class);var ledger=app.getBean(LedgerService.class);var review=app.getBean(ActivityReviewService.class);var estimates=app.getBean(VariableBillEstimates.class);
@@ -37,6 +37,28 @@ class VariableBillEstimateRecoveryTest {
    var v=estimates.preview(new VariableBillEstimates.Selection(target,selected,true));
    estimates.decide(new VariableBillEstimates.Save(v.revision(),UUID.randomUUID().toString(),v.fingerprint(),"ACCEPT","10.50","Synthetic accepted estimate",v.evidence().selection()));
    history=estimates.load(target).history();archive=app.getBean(WorkspaceBackupService.class).exportBackup("synthetic-estimate-archive-passphrase");
+  }
+  // A real encrypted envelope with malformed nested evidence must fail before insertion.
+  try(var app=start("rejected")){
+   app.getBean(AccessService.class).ensureOwner();
+   var json=app.getBean(com.fasterxml.jackson.databind.ObjectMapper.class);
+   var manifest=json.readTree(BackupCrypto.decrypt(archive,"synthetic-estimate-archive-passphrase"));
+   var table=manifest.at("/tables/LEDGER_REVIEW_RECORDS");
+   int payload=-1,kind=-1;
+   for(int i=0;i<table.get("columns").size();i++){
+    if(table.get("columns").get(i).asText().equals("PAYLOAD"))payload=i;
+    if(table.get("columns").get(i).asText().equals("KIND"))kind=i;
+   }
+   boolean changed=false;
+   for(var row:table.get("rows"))if(row.get(kind).asText().equals("BILL_ESTIMATES")){
+    var evidence=json.readTree(row.get(payload).asText());
+    ((com.fasterxml.jackson.databind.node.ObjectNode)evidence.at("/decisions/0/evidence/selection")).putNull("occurrenceId");
+    ((com.fasterxml.jackson.databind.node.ArrayNode)row).set(payload,new com.fasterxml.jackson.databind.node.TextNode(json.writeValueAsString(evidence)));changed=true;
+   }
+   assertTrue(changed);var malformed=BackupCrypto.encrypt(json.writeValueAsBytes(manifest),"synthetic-estimate-archive-passphrase");
+   var backups=app.getBean(WorkspaceBackupService.class);var before=backups.counts();
+   assertThrows(IllegalArgumentException.class,()->backups.restore(malformed,"synthetic-estimate-archive-passphrase","RESTORE INTO EMPTY WORKSPACE"));
+   assertEquals(before,backups.counts());
   }
   try(var app=start("source")){assertSaved(app,target,history,today);}
   try(var app=start("restored")){

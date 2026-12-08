@@ -51,17 +51,61 @@ public class VariableBillEstimates {
     try {var saved=json.readValue(record.payload,Saved.class);validate(saved);return saved;}
     catch(Exception e){throw new IllegalArgumentException("Invalid bill estimates; restore a verified backup");}
   }
+  private static void validDate(LocalDate date){
+    require(date!=null&&date.getYear()>=2000&&date.getYear()<=2200,"Invalid estimate date");
+  }
+  private static void validUuid(String value){
+    require(value!=null&&UUID.fromString(value).toString().equals(value),"Invalid estimate UUID");
+  }
+  private static LocalDate occurrenceDate(String value){
+    require(value!=null&&value.length()>=47&&value.charAt(36)=='/',"Invalid estimate occurrence");
+    validUuid(value.substring(0,36));var date=LocalDate.parse(value.substring(37));validDate(date);
+    require(value.substring(37).equals(date.toString()),"Noncanonical estimate date");return date;
+  }
+  private static void text(String value,int limit){
+    require(value!=null&&!value.isBlank()&&value.length()<=limit,"Invalid estimate text");
+  }
+  private static void validMoney(Long value,boolean zero){
+    require(value!=null&&value>=(zero?0:1)&&value<=9_007_199_254_740_991L,"Invalid estimate money");
+  }
   private static void validate(Saved saved){
     require(saved!=null&&saved.decisions()!=null&&saved.decisions().size()<=100,"Invalid estimate history");
     var ids=new HashSet<String>();
     for(var d:saved.decisions()){
-      require(d!=null&&d.id()!=null&&UUID.fromString(d.id()).toString().equals(d.id())&&ids.add(d.id()),"Invalid estimate identity");
-      require(d.evidence()!=null&&d.evidence().selection()!=null&&d.evidence().samples()!=null&&d.evidence().warnings()!=null
-          &&d.evidence().selection().completeOccurrenceIds()!=null&&d.evidence().samples().size()<=1000
-          &&d.recordedAt()!=null&&d.dueDate()!=null&&d.previousMinor()>0&&d.reason()!=null&&!d.reason().isBlank()
-          &&d.requestHash()!=null&&d.requestHash().matches("[0-9a-f]{64}"),"Invalid estimate evidence");
-      require(Set.of("ACCEPT","DISMISS").contains(d.action())&&("ACCEPT".equals(d.action())
-          ?d.acceptedMinor()!=null&&d.acceptedMinor()>0&&d.acceptedMinor()<=1_000_000_000_000L:d.acceptedMinor()==null),"Invalid estimate decision");
+      require(d!=null,"Invalid estimate decision");validUuid(d.id());require(ids.add(d.id()),"Duplicate estimate identity");
+      require(d.recordedAt()!=null,"Missing estimate timestamp");validDate(d.dueDate());validMoney(d.previousMinor(),false);
+      text(d.reason(),200);require(d.requestHash()!=null&&d.requestHash().matches("[0-9a-f]{64}"),"Invalid estimate request hash");
+      require(Set.of("ACCEPT","DISMISS").contains(Objects.toString(d.action(),"")),"Invalid estimate action");
+      var e=d.evidence();require(e!=null&&e.selection()!=null,"Missing estimate evidence");var selection=e.selection();
+      occurrenceDate(selection.occurrenceId());
+      require(selection.completeOccurrenceIds()!=null&&selection.completeOccurrenceIds().size()<=12
+          &&new HashSet<>(selection.completeOccurrenceIds()).size()==selection.completeOccurrenceIds().size(),"Invalid estimate selection");
+      selection.completeOccurrenceIds().forEach(VariableBillEstimates::occurrenceDate);
+      require(e.commitmentRevision()>=0&&e.accountRevision()>=0,"Invalid estimate revision");
+      validDate(e.regimeFrom());validDate(e.asOf());text(e.method(),200);
+      require(e.samples()!=null&&e.samples().size()<=1000&&e.scheduledPeriods()==e.samples().size(),"Invalid estimate coverage");
+      require(e.warnings()!=null&&e.warnings().size()<=20,"Invalid estimate warnings");e.warnings().forEach(w->text(w,500));
+      var samples=new HashMap<String,Sample>();
+      for(var sample:e.samples()){
+        require(sample!=null,"Missing estimate sample");
+        require(occurrenceDate(sample.occurrenceId()).equals(sample.period()),"Invalid sample period");validDate(sample.paidOn());
+        require(sample.occurrenceId().substring(0,36).equals(selection.occurrenceId().substring(0,36)),"Wrong estimate schedule");
+        require(samples.put(sample.occurrenceId(),sample)==null,"Duplicate estimate sample");
+        validMoney(sample.amountMinor(),!sample.eligible());if(sample.entryId()!=null)validUuid(sample.entryId());
+        if(sample.eligible())require(sample.entryId()!=null&&sample.exclusion()==null,"Invalid eligible sample");
+        else text(sample.exclusion(),200);
+      }
+      for(var id:selection.completeOccurrenceIds())require(samples.containsKey(id)&&samples.get(id).eligible(),"Invalid selected sample");
+      require(Set.of("AVAILABLE","UNAVAILABLE").contains(Objects.toString(e.status(),"")),"Invalid estimate status");
+      if("AVAILABLE".equals(e.status())){
+        require(selection.completePayments()&&selection.completeOccurrenceIds().size()>=3,"Invalid complete-payment evidence");
+        validMoney(e.suggestedMinor(),false);validMoney(e.minimumMinor(),false);validMoney(e.maximumMinor(),false);
+        require(e.minimumMinor()<=e.suggestedMinor()&&e.suggestedMinor()<=e.maximumMinor(),"Invalid estimate range");
+      }else require(e.suggestedMinor()==null&&e.minimumMinor()==null&&e.maximumMinor()==null,"Unavailable estimate has an amount");
+      if("ACCEPT".equals(d.action())){
+        require("AVAILABLE".equals(e.status())&&d.acceptedMinor()!=null&&d.acceptedMinor()>0
+            &&d.acceptedMinor()<=1_000_000_000_000L,"Invalid accepted amount");
+      }else require(d.acceptedMinor()==null,"Dismissal has an accepted amount");
     }
   }
   /** Payload validation is also used before committing a restored archive. */
@@ -135,7 +179,7 @@ public class VariableBillEstimates {
       require("AVAILABLE".equals(view.evidence().status()),"No reliable estimate is available; keep or edit the manual amount");
       amount=LedgerService.money(input.amountEuro());require(amount>0&&amount<=1_000_000_000_000L,"Choose a positive planning amount within the limit");
       var target=basis.occurrence();
-      require(!target.date().isBefore(today())&&!target.date().isAfter(today().plusMonths(12))&&"UPCOMING".equals(target.state()),"Choose an unmatched, unskipped future occurrence within twelve months");
+      require(basis.active()&&!target.date().isBefore(today())&&!target.date().isAfter(today().plusMonths(12))&&"UPCOMING".equals(target.state()),"Choose an unmatched, unskipped future occurrence within twelve months");
       var old=basis.state().exceptions().stream().filter(e->e.id().equals(target.id())).findFirst().orElse(null);
       commitments.exception(new CommitmentService.ExceptionInput(basis.state().revision(),id,input.reason(),target.id(),old==null?null:old.date(),input.amountEuro(),false,null,"OVERRIDE",null));
     }else require(input.amountEuro()==null,"Dismiss does not change the amount");

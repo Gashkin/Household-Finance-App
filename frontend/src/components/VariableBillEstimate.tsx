@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {commitments,CommitmentError} from '../api/commitments';
-import {money} from '../domain/money';
+import {money,minorToInput} from '../domain/money';
 
 type Selection={occurrenceId:string;completeOccurrenceIds:string[];completePayments:boolean};
 type Sample={occurrenceId:string;entryId:string|null;period:string;paidOn:string;amountMinor:number;eligible:boolean;exclusion:string|null};
@@ -8,7 +8,6 @@ type Evidence={selection:Selection;commitmentRevision:number;accountRevision:num
 type Decision={id:string;recordedAt:string;action:string;reason:string;evidence:Evidence;previousMinor:number;dueDate:string;acceptedMinor:number|null};
 type View={fingerprint:string;revision:number;currentMinor:number;dueDate:string;evidence:Evidence;history:{decision:Decision;actualMinor:number|null;varianceMinor:number|null}[]};
 type Save={revision:number;operationId:string;fingerprint:string;action:string;amountEuro:string|null;reason:string;selection:Selection};
-const euroInput=(minor:number)=> (minor/100).toFixed(2);
 
 export default function VariableBillEstimate({occurrenceId,changed}:{occurrenceId:string;changed:()=>Promise<void>}){
  const [view,setView]=useState<View|null>(null),[selection,setSelection]=useState<Selection>({occurrenceId,completeOccurrenceIds:[],completePayments:false});
@@ -32,7 +31,7 @@ export default function VariableBillEstimate({occurrenceId,changed}:{occurrenceI
  {!view.evidence.samples.length&&<p>No comparable matched history. Keep or edit the manual estimate.</p>}
  {view.evidence.samples.map(s=><div key={s.occurrenceId}>{s.eligible?<label><input type="checkbox" checked={selection.completeOccurrenceIds.includes(s.occurrenceId)} onChange={e=>select({...selection,completeOccurrenceIds:e.target.checked?[...selection.completeOccurrenceIds,s.occurrenceId]:selection.completeOccurrenceIds.filter(id=>id!==s.occurrenceId)})}/>Full bill for {s.period}: paid {money(s.amountMinor)} on {s.paidOn}</label>:<p>{s.period}: {s.exclusion}</p>}</div>)}
  <label><input type="checkbox" checked={selection.completePayments} onChange={e=>select({...selection,completePayments:e.target.checked})}/>I confirm the selected payments are complete comparable bills, not partial payments.</label>
- <button onClick={()=>void run(async()=>{const next=await commitments<View>('/estimates/preview',selection);setView(next);setAmount(next.evidence.suggestedMinor===null?'':euroInput(next.evidence.suggestedMinor));})}>Preview bill estimate</button>
+ <button onClick={()=>void run(async()=>{const next=await commitments<View>('/estimates/preview',selection);setView(next);setAmount(next.evidence.suggestedMinor===null?'':minorToInput(next.evidence.suggestedMinor));})}>Preview bill estimate</button>
  <p>{selection.completeOccurrenceIds.length} selected of {view.evidence.scheduledPeriods} scheduled periods. This is not statement coverage.</p>
  {view.evidence.status==='AVAILABLE'?<><p>Suggested {money(view.evidence.suggestedMinor!)}. Selected range {money(view.evidence.minimumMinor!)} to {money(view.evidence.maximumMinor!)}.</p><p>{view.evidence.method}</p></>:<p>{view.evidence.status==='UNPREVIEWED'?'Selection changed. Preview again before deciding.':'Estimate unavailable until enough recent complete payments are selected and previewed.'}</p>}
  {view.evidence.warnings.map(w=><p key={w}>{w}</p>)}
