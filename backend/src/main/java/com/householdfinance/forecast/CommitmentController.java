@@ -16,8 +16,9 @@ import org.springframework.web.bind.annotation.*;
 public class CommitmentController {
   private final CommitmentService service;
   private final ObjectMapper json;
-  public CommitmentController(CommitmentService s,ObjectMapper mapper){
-    service=s;json=mapper.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+  private final com.householdfinance.ledger.VariableBillEstimates estimates;
+  public CommitmentController(CommitmentService s,ObjectMapper mapper,com.householdfinance.ledger.VariableBillEstimates estimates){
+    service=s;this.estimates=estimates;json=mapper.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES).disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     json.enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     for(var t:List.of(LogicalType.Integer,LogicalType.Boolean,LogicalType.Textual))for(var shape:List.of(CoercionInputShape.String,CoercionInputShape.Integer,CoercionInputShape.Float,CoercionInputShape.Boolean)){
       if(t==LogicalType.Textual&&shape==CoercionInputShape.String||t==LogicalType.Integer&&shape==CoercionInputShape.Integer||t==LogicalType.Boolean&&shape==CoercionInputShape.Boolean)continue;
@@ -30,6 +31,9 @@ public class CommitmentController {
     catch(IOException e){throw new IllegalArgumentException("Invalid commitment fields or types");}finally{Arrays.fill(data,(byte)0);}
   }
   @GetMapping public Object get(){return service.get();}
+  @GetMapping("/estimates") public Object estimates(@RequestParam("id")String id){return estimates.load(id);}
+  @PostMapping("/estimates/preview") public Object previewEstimate(HttpServletRequest r)throws IOException{return estimates.preview(body(r,com.householdfinance.ledger.VariableBillEstimates.Selection.class));}
+  @PostMapping("/estimates/decision") public Object decideEstimate(HttpServletRequest r)throws IOException{return estimates.decide(body(r,com.householdfinance.ledger.VariableBillEstimates.Save.class));}
   @PostMapping("/batch") public Object batch(HttpServletRequest r)throws IOException{return service.batch(body(r,CommitmentService.Batch.class));}
   @PostMapping("/preview") public Object previewBatch(HttpServletRequest r)throws IOException{return service.previewBatch(body(r,CommitmentService.Batch.class));}
   @PostMapping("/payroll/preview") public Object previewPayroll(HttpServletRequest r)throws IOException{return service.previewPayroll(body(r,CommitmentService.PayrollEdit.class));}

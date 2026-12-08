@@ -203,6 +203,8 @@ public class WorkspaceBackupService {
                 || data.rows()==null || data.rows().size()>50_000) throw new IllegalArgumentException("Backup schema mismatch");
             for (var row : data.rows()) {
                 if (row==null || row.size()!=data.columns().size()) throw new IllegalArgumentException("Incomplete backup row");
+                if (table.equals("LEDGER_REVIEW_RECORDS") && "BILL_ESTIMATES".equals(row.get(data.columns().indexOf("KIND"))))
+                    com.householdfinance.ledger.VariableBillEstimates.validateRecovery(row.get(data.columns().indexOf("PAYLOAD")), json);
                 String amountColumn=switch(table) {
                     case "ACCOUNTS" -> "BALANCE";
                     case "COMMITMENTS", "MONTHLY_COMMITMENTS", "TRANSACTIONS" -> "AMOUNT";
