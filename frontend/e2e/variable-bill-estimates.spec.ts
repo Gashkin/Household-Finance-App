@@ -3,16 +3,25 @@ import {unlockFixture} from './workspace-helper';
 import {openWorkspace} from './workspace-navigation';
 test.use({extraHTTPHeaders:{'X-Workspace-Request':'1'}});
 test.beforeEach(unlockFixture);
-test.afterEach(async({request})=>{await request.post('/api/workspace/lock');});
+test.afterEach(async({page,request})=>{await page.request.post('/api/workspace/lock');await request.post('/api/workspace/lock');});
 
 test('review complete bill history, recover an accepted amount and compare the actual',async({page},info)=>{
  test.setTimeout(120000);
  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Dublin'});
  const month=(offset:number)=>{const d=new Date(today+'T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+offset);return d.toISOString().slice(0,10);};
  const suffix=crypto.randomUUID().slice(0,8),name='Synthetic variable electricity '+suffix;
- const post=async(path:string,data:unknown)=>{const r=await page.request.post(path,{data});expect(r.ok(),await r.text()).toBeTruthy();return r.json();};
+ const post=async(path:string,data:unknown)=>{const r=await page.request.post(path,{data});expect(r.ok(),await r.text()).toBeTruthy();return r.status()===204?undefined:r.json();};
+ const username='bill-estimate-'+info.project.name+'-'+suffix,password='synthetic-bill-estimate-editor';
+ const invitation=await post('/api/access/invitations',{username});
+ await post('/api/access/accept',{code:invitation.code,password,accepted:true});
+ const users=await(await page.request.get('/api/access/users')).json();
+ const editor=users.find((u:{username:string})=>u.username===username);
+ const grant=await page.request.put('/api/access/users/'+editor.id,{data:{revision:editor.revision,roles:['EDITOR'],state:'ACTIVE'}});
+ expect(grant.ok(),await grant.text()).toBeTruthy();
+ await post('/api/workspace/lock',{});
+ await post('/api/workspace/unlock',{username,password});
  const account=await post('/api/ledger/accounts',{name:'Synthetic cash '+suffix,kind:'CASH',openingDate:'2000-01-01',openingEuro:'1000.00',source:'Synthetic statement'});
- const category=await post('/api/ledger/review/categories',{revision:0,name:'Synthetic utility '+suffix,monthlyBudgetEuro:'0.00',reason:'Synthetic category'});
+ const category=await post('/api/ledger/review/categories',{revision:null,name:'Synthetic utility '+suffix,parentId:null,retired:false,budgetEuro:'0.00',mergeInto:null,reason:'Synthetic category'});
  const base=await(await page.request.get('/api/forecast/commitments')).json();const schedule=crypto.randomUUID(),target=schedule+'/'+today;
  const bill=await post('/api/forecast/commitments/batch',{revision:base.state.revision,operationId:crypto.randomUUID(),reason:'Synthetic history',edits:[{id:schedule,revision:0,effectiveFrom:month(-3),cancelled:false,rule:{name,accountId:account.id,categoryId:category.id,direction:'EXPENSE',certainty:'EXPECTED',amountType:'ESTIMATED',amountEuro:'25.00',frequency:'MONTHLY',anchor:month(-3),end:null,payrollId:null,offsetDays:0,counterpartId:null}}]});
  let revision=bill.revision,accountRevision=0;
