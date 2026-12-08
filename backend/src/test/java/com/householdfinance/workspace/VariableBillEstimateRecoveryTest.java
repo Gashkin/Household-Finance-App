@@ -42,6 +42,7 @@ class VariableBillEstimateRecoveryTest {
   try(var app=start("rejected")){
    app.getBean(AccessService.class).ensureOwner();
    var json=app.getBean(com.fasterxml.jackson.databind.ObjectMapper.class);
+   for(boolean missingIdentity:List.of(true,false)){
    var manifest=json.readTree(BackupCrypto.decrypt(archive,"synthetic-estimate-archive-passphrase"));
    var table=manifest.at("/tables/LEDGER_REVIEW_RECORDS");
    int payload=-1,kind=-1;
@@ -52,13 +53,15 @@ class VariableBillEstimateRecoveryTest {
    boolean changed=false;
    for(var row:table.get("rows"))if(row.get(kind).asText().equals("BILL_ESTIMATES")){
     var evidence=json.readTree(row.get(payload).asText());
-    ((com.fasterxml.jackson.databind.node.ObjectNode)evidence.at("/decisions/0/evidence/selection")).putNull("occurrenceId");
+    if(missingIdentity)((com.fasterxml.jackson.databind.node.ObjectNode)evidence.at("/decisions/0/evidence/selection")).putNull("occurrenceId");
+    else ((com.fasterxml.jackson.databind.node.ArrayNode)evidence.at("/decisions/0/evidence/samples")).set(0,com.fasterxml.jackson.databind.node.NullNode.getInstance());
     ((com.fasterxml.jackson.databind.node.ArrayNode)row).set(payload,new com.fasterxml.jackson.databind.node.TextNode(json.writeValueAsString(evidence)));changed=true;
    }
    assertTrue(changed);var malformed=BackupCrypto.encrypt(json.writeValueAsBytes(manifest),"synthetic-estimate-archive-passphrase");
    var backups=app.getBean(WorkspaceBackupService.class);var before=backups.counts();
    assertThrows(IllegalArgumentException.class,()->backups.restore(malformed,"synthetic-estimate-archive-passphrase","RESTORE INTO EMPTY WORKSPACE"));
    assertEquals(before,backups.counts());
+   }
   }
   try(var app=start("source")){assertSaved(app,target,history,today);}
   try(var app=start("restored")){
