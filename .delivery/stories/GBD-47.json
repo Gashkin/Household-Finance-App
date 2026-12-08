@@ -1,0 +1,33 @@
+{
+  "work_id": "GBD-47",
+  "page_id": "428d3419-fef0-8137-bea4-c64e79a69b7a",
+  "branch": "story/47-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/VariableBillEstimates.java",
+      "contains": [
+        "class VariableBillEstimates",
+        "BILL_ESTIMATES"
+      ]
+    },
+    {
+      "path": "frontend/src/components/VariableBillEstimate.tsx",
+      "contains": [
+        "Accept amount for this occurrence",
+        "Recover estimate decision"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/ledger/VariableBillEstimateTest.java",
+      "contains": [
+        "editableAcceptancePreservesMovedDueDateLedgerAndImmutableVariance"
+      ]
+    },
+    {
+      "path": "product/stories/variable-bill-estimates.md",
+      "contains": [
+        "GBD-47"
+      ]
+    }
+  ]
+}
