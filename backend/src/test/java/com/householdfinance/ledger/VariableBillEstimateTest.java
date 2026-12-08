@@ -131,7 +131,7 @@ class VariableBillEstimateTest {
   var v=estimates.preview(selection());var request=request(v,"ACCEPT","10.50");estimates.decide(request);
   var scheduleRevision=bills.get().state().schedules().getFirst().revision();
   bills.batch(new CommitmentService.Batch(revision(),id(),"Synthetic cancellation",List.of(new CommitmentService.Edit(schedule,scheduleRevision,today,true,null))));
-  assertEquals(1,estimates.load(target).history().size());assertEquals(1,estimates.decide(request).history().size());
+  assertEquals(1,estimates.load(target).history().size());assertFalse(estimates.load(target).canAccept());assertEquals(1,estimates.decide(request).history().size());
   var cancelledPreview=estimates.preview(selection());var before=invariant();
   assertThrows(IllegalArgumentException.class,()->estimates.decide(request(cancelledPreview,"ACCEPT","11.00")));assertEquals(before,invariant());
   match(target,payment(today,"-11.25"));var history=estimates.load(target).history();

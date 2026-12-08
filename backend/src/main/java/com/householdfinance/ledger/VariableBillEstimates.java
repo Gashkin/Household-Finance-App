@@ -21,7 +21,7 @@ public class VariableBillEstimates {
   public record Decision(String id,Instant recordedAt,String action,String reason,Evidence evidence,
       long previousMinor,LocalDate dueDate,Long acceptedMinor,String requestHash) {}
   public record Result(Decision decision,Long actualMinor,Long varianceMinor) {}
-  public record View(String fingerprint,long revision,long currentMinor,LocalDate dueDate,Evidence evidence,
+  public record View(String fingerprint,long revision,long currentMinor,LocalDate dueDate,boolean canAccept,Evidence evidence,
       List<Result> history) {}
   public record Save(Long revision,String operationId,String fingerprint,String action,String amountEuro,
       String reason,Selection selection) {}
@@ -160,7 +160,8 @@ public class VariableBillEstimates {
       Long actual="MATCHED".equals(target.state())?target.actualMinor():null;
       history.add(new Result(d,actual,actual!=null&&d.acceptedMinor()!=null?Math.subtractExact(actual,d.acceptedMinor()):null));
     }
-    return new View(hash(List.of(evidence,target,saved)),saved.decisions().size(),target.amountMinor(),target.date(),evidence,List.copyOf(history));
+    boolean canAccept=basis.active()&&!target.date().isBefore(now)&&!target.date().isAfter(now.plusMonths(12))&&"UPCOMING".equals(target.state());
+    return new View(hash(List.of(evidence,target,saved,basis.active())),saved.decisions().size(),target.amountMinor(),target.date(),canAccept,evidence,List.copyOf(history));
   }
   @Transactional public View decide(Save input){
     AccessContext.requireEdit();require(input!=null&&input.selection()!=null,"Estimate decision required");
@@ -179,7 +180,7 @@ public class VariableBillEstimates {
       require("AVAILABLE".equals(view.evidence().status()),"No reliable estimate is available; keep or edit the manual amount");
       amount=LedgerService.money(input.amountEuro());require(amount>0&&amount<=1_000_000_000_000L,"Choose a positive planning amount within the limit");
       var target=basis.occurrence();
-      require(basis.active()&&!target.date().isBefore(today())&&!target.date().isAfter(today().plusMonths(12))&&"UPCOMING".equals(target.state()),"Choose an unmatched, unskipped future occurrence within twelve months");
+      require(view.canAccept(),"Choose an unmatched, unskipped future occurrence within twelve months");
       var old=basis.state().exceptions().stream().filter(e->e.id().equals(target.id())).findFirst().orElse(null);
       commitments.exception(new CommitmentService.ExceptionInput(basis.state().revision(),id,input.reason(),target.id(),old==null?null:old.date(),input.amountEuro(),false,null,"OVERRIDE",null));
     }else require(input.amountEuro()==null,"Dismiss does not change the amount");

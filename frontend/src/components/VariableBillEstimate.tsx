@@ -6,7 +6,7 @@ type Selection={occurrenceId:string;completeOccurrenceIds:string[];completePayme
 type Sample={occurrenceId:string;entryId:string|null;period:string;paidOn:string;amountMinor:number;eligible:boolean;exclusion:string|null};
 type Evidence={selection:Selection;commitmentRevision:number;accountRevision:number;regimeFrom:string;asOf:string;scheduledPeriods:number;samples:Sample[];suggestedMinor:number|null;minimumMinor:number|null;maximumMinor:number|null;status:string;method:string;warnings:string[]};
 type Decision={id:string;recordedAt:string;action:string;reason:string;evidence:Evidence;previousMinor:number;dueDate:string;acceptedMinor:number|null};
-type View={fingerprint:string;revision:number;currentMinor:number;dueDate:string;evidence:Evidence;history:{decision:Decision;actualMinor:number|null;varianceMinor:number|null}[]};
+type View={fingerprint:string;revision:number;currentMinor:number;dueDate:string;canAccept:boolean;evidence:Evidence;history:{decision:Decision;actualMinor:number|null;varianceMinor:number|null}[]};
 type Save={revision:number;operationId:string;fingerprint:string;action:string;amountEuro:string|null;reason:string;selection:Selection};
 
 export default function VariableBillEstimate({occurrenceId,changed}:{occurrenceId:string;changed:()=>Promise<void>}){
@@ -26,7 +26,7 @@ export default function VariableBillEstimate({occurrenceId,changed}:{occurrenceI
  <p>Review complete comparable payments, then accept an amount for this occurrence. You can keep the manual estimate.</p>
  {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
  {pending?<div><p>Save outcome may be unknown. Recover this exact decision before making another.</p><button disabled={busy} onClick={()=>void run(()=>save(pending))}>Recover estimate decision</button></div>:<button disabled={busy} onClick={()=>void run(reload)}>Refresh estimate evidence</button>}
- {view&&<><p>Current forecast: {money(view.currentMinor)} due {view.dueDate}. Evidence regime begins {view.evidence.regimeFrom}.</p>
+ {view&&<>{!view.canAccept&&<p>This occurrence cannot take another estimate: it is cancelled, settled, skipped, overdue or beyond the planning horizon. Saved decisions remain below.</p>}<p>Current forecast: {money(view.currentMinor)} due {view.dueDate}. Evidence regime begins {view.evidence.regimeFrom}.</p>
  <fieldset disabled={busy||!!pending}><legend>Complete comparable bill payments</legend>
  {!view.evidence.samples.length&&<p>No comparable matched history. Keep or edit the manual estimate.</p>}
  {view.evidence.samples.map(s=><div key={s.occurrenceId}>{s.eligible?<label><input type="checkbox" checked={selection.completeOccurrenceIds.includes(s.occurrenceId)} onChange={e=>select({...selection,completeOccurrenceIds:e.target.checked?[...selection.completeOccurrenceIds,s.occurrenceId]:selection.completeOccurrenceIds.filter(id=>id!==s.occurrenceId)})}/>Full bill for {s.period}: paid {money(s.amountMinor)} on {s.paidOn}</label>:<p>{s.period}: {s.exclusion}</p>}</div>)}
@@ -37,7 +37,7 @@ export default function VariableBillEstimate({occurrenceId,changed}:{occurrenceI
  {view.evidence.warnings.map(w=><p key={w}>{w}</p>)}
  <label>Amount to accept EUR<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
  <label>Estimate decision reason<input maxLength={200} value={reason} onChange={e=>setReason(e.target.value)}/></label>
- <button disabled={view.evidence.status!=='AVAILABLE'||!amount||!reason.trim()} onClick={()=>void run(()=>save({revision:view.revision,operationId:crypto.randomUUID(),fingerprint:view.fingerprint,action:'ACCEPT',amountEuro:amount,reason,selection}))}>Accept amount for this occurrence</button>
+ <button disabled={!view.canAccept||view.evidence.status!=='AVAILABLE'||!amount||!reason.trim()} onClick={()=>void run(()=>save({revision:view.revision,operationId:crypto.randomUUID(),fingerprint:view.fingerprint,action:'ACCEPT',amountEuro:amount,reason,selection}))}>Accept amount for this occurrence</button>
  <button disabled={view.evidence.status==='UNPREVIEWED'||!reason.trim()} onClick={()=>void run(()=>save({revision:view.revision,operationId:crypto.randomUUID(),fingerprint:view.fingerprint,action:'DISMISS',amountEuro:null,reason,selection:view.evidence.selection}))}>Dismiss estimate</button>
  </fieldset>
  {!!view.history.length&&<section aria-label="Estimate decision history"><h4>Saved estimate decisions</h4><p>Each comparison uses the particular decision below. Later manual amounts may supersede it.</p>{view.history.map(({decision:d,actualMinor,varianceMinor})=><details key={d.id}><summary>{d.recordedAt}: {d.action} {d.acceptedMinor===null?'':money(d.acceptedMinor)}</summary><p>Decision {d.id}. Previous {money(d.previousMinor)} due {d.dueDate}. {d.reason}</p><p>Suggested then: {d.evidence.suggestedMinor===null?'unavailable':money(d.evidence.suggestedMinor)}. {d.evidence.method}</p>{d.evidence.samples.filter(s=>d.evidence.selection.completeOccurrenceIds.includes(s.occurrenceId)).map(s=><p key={s.occurrenceId}>Period {s.period}, paid {s.paidOn}: {money(s.amountMinor)}</p>)}{d.evidence.warnings.map(w=><p key={w}>{w}</p>)}{actualMinor!==null&&<p>Matched actual {money(actualMinor)}{varianceMinor===null?'':'; actual minus this decision '+money(varianceMinor)}</p>}</details>)}</section>}
