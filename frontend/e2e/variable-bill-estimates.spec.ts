@@ -10,7 +10,7 @@ test('review complete bill history, recover an accepted amount and compare the a
  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/Dublin'});
  const month=(offset:number)=>{const d=new Date(today+'T12:00:00Z');d.setUTCMonth(d.getUTCMonth()+offset);return d.toISOString().slice(0,10);};
  const suffix=crypto.randomUUID().slice(0,8),name='Synthetic variable electricity '+suffix;
- const post=async(path:string,data:unknown)=>{const r=await page.request.post(path,{data});expect(r.ok(),await r.text()).toBeTruthy();return r.status()===204?undefined:r.json();};
+ const post=async(path:string,data:unknown)=>{const r=await page.request.post(path,{data});const text=await r.text();expect(r.ok(),text).toBeTruthy();return text?JSON.parse(text):undefined;};
  const username='bill-estimate-'+info.project.name+'-'+suffix,password='synthetic-bill-estimate-editor';
  const invitation=await post('/api/access/invitations',{username});
  await post('/api/access/accept',{code:invitation.code,password,accepted:true});
