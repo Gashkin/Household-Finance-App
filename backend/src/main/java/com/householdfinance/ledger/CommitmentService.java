@@ -39,6 +39,19 @@ public class CommitmentService {
       String counterpartId,String state,String entryId,Long actualMinor,boolean suppressed,List<String> warnings) {}
   public record Candidate(String id,String accountId,LocalDate date,String description,long amountMinor,
       String status,long accountRevision) {}
+  public record EstimateBasis(State state,Occurrence occurrence,Rule rule,LocalDate regimeFrom,boolean active) {}
+  /** Current, permission-checked identity and price/cadence regime for amount suggestions. */
+  @Transactional(readOnly=true) public EstimateBasis estimateBasis(String id) {
+    var s=visible(read());var o=find(s,id);var rule=ruleFor(s,o);
+    var schedule=s.schedules().stream().filter(x->x.id().equals(o.scheduleId())).findFirst().orElseThrow();
+    var version=effectiveVersion(s,schedule,o.nominalDate());
+    boolean active=version!=null&&!version.cancelled();
+    // Frozen occurrences outlive cancellation/end changes. Keep their decisions readable.
+    LocalDate regime=active?version.from():schedule.versions().stream()
+        .filter(v->!v.cancelled()&&v.rule().equals(rule)).map(Version::from)
+        .reduce((a,b)->b).orElse(schedule.versions().getFirst().from());
+    return new EstimateBasis(s,o,rule,regime,active);
+  }
   public record Workspace(LocalDate today,State state,List<LedgerService.AccountView> accounts,
       List<ActivityReviewService.Category> categories) {}
   public record CsvInput(String csv) {}
