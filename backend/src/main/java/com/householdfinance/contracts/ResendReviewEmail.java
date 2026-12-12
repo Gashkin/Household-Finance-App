@@ -45,6 +45,11 @@ class ResendReviewEmail implements ReviewEmailTransport {
         + "\n\nManage email reminders in Contracts & subscriptions. The app must be running to send reminders.");
   }
 
+  @Override public Result riskReminder(String address, String key) {
+    return send(address, key, "You have something to check",
+        "Open your Finance App and check Money risks. You can manage these email reminders there.");
+  }
+
   private Result send(String address, String key, String subject, String text) {
     if (!configured()) return Result.FAILED;
     try {

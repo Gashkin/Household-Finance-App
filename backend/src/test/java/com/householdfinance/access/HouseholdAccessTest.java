@@ -67,6 +67,50 @@ class HouseholdAccessTest {
   }
   JsonNode account(Cookie actor,String name,String amount)throws Exception{return invoke("POST","/api/ledger/accounts",actor,Map.of("name",name,"kind","CASH","openingDate",today,"openingEuro",amount,"source","Synthetic private evidence"),200);}
   JsonNode share(JsonNode a,boolean sharing)throws Exception{return invoke("PUT","/api/ledger/accounts/"+a.path("id").asText()+"/sharing",owner,Map.of("revision",a.path("revision").asLong(),"shared",sharing),200);}
+  @Test void moneyRisksArePrivateEvenWithSharedCashAndConsentFailsAtomically() throws Exception {
+    clock.time = LocalDate.now(ZoneId.of("Europe/Dublin")).atStartOfDay(ZoneId.of("Europe/Dublin")).toInstant();
+    jdbc.update("DELETE FROM LEDGER_REVIEW_RECORDS");
+    owner = login("owner", OWNER);
+    share(account(owner, "Synthetic private risk label", "-20.00"), true);
+    var viewer = enrol("riskviewer", "READER");
+    var editor = enrol("riskeditor", "EDITOR");
+    var view = invoke("GET", "/api/risks", owner, null, 200);
+    assertTrue(view.toString().contains("Synthetic private risk label"));
+    assertTrue(view.path("items").size() >= 2);
+    var id = view.path("items").get(0).path("id").asText();
+    long rev = view.path("revision").asLong();
+    var command = Map.of("revision", rev, "id", id, "action", "ACKNOWLEDGE");
+    mvc.perform(get("/api/risks")).andExpect(status().isUnauthorized());
+    mvc.perform(post("/api/risks/decision").cookie(owner)).andExpect(status().isForbidden());
+    for (var other : List.of(viewer, editor)) {
+      var privateView = invoke("GET", "/api/risks", other, null, 200);
+      assertTrue(privateView.path("items").isEmpty());
+      assertTrue(privateView.path("history").isEmpty());
+      assertFalse(privateView.toString().contains("Synthetic private risk label"));
+    }
+    assertTrue(invoke("GET", "/api/risks", viewer, null, 200).path("email").isNull());
+    mvc.perform(send("POST", "/api/risks/decision", viewer, command)).andExpect(status().isForbidden());
+    mvc.perform(send("PUT", "/api/risks/email", viewer, Map.of("enabled", true))).andExpect(status().isForbidden());
+    mvc.perform(send("POST", "/api/risks/decision", editor,
+        Map.of("revision", 0, "id", id, "action", "ACKNOWLEDGE"))).andExpect(status().isConflict());
+    for (Object bad : List.of(0, 91, 2.5, "1"))
+      invoke("PUT", "/api/risks/settings", owner,
+          Map.of("revision", rev, "horizonDays", bad, "bufferEuro", "5.00"), 400);
+    for (Object bad : List.of("-1.00", "1e2", 10, "1000000.01"))
+      invoke("PUT", "/api/risks/settings", owner,
+          Map.of("revision", rev, "horizonDays", 7, "bufferEuro", bad), 400);
+    invoke("PUT", "/api/risks/email", owner,
+        Map.of("revision", rev, "enabled", true, "destination", "synthetic@example.invalid"), 400);
+    assertEquals(view, invoke("GET", "/api/risks", owner, null, 200));
+    var saved = invoke("POST", "/api/risks/decision", owner, command, 200);
+    assertEquals(rev + 1, saved.path("revision").asLong());
+    mvc.perform(send("POST", "/api/risks/decision", owner, command)).andExpect(status().isConflict());
+    assertEquals(saved, invoke("GET", "/api/risks", owner, null, 200));
+    grant("riskeditor", "ADMIN");
+    mvc.perform(send("GET", "/api/risks", editor, null)).andExpect(status().isUnauthorized());
+    mvc.perform(send("GET", "/api/risks", login("riskeditor", MEMBER), null)).andExpect(status().isForbidden());
+  }
+
   @Test void allRoleCombinationsUseCapabilitiesNotAdminBypass()throws Exception{
     enrol("combinations");
     for(int bits=0;bits<8;bits++){
@@ -97,7 +141,8 @@ class HouseholdAccessTest {
     modules.forEach(m->m.path("pages").forEach(p->paths.add(p.path("path").asText())));
     assertTrue(paths.contains("/workspaces/planning/claims"));
     assertTrue(paths.contains("/workspaces/activity/shared-expenses"));
-    assertEquals(21,paths.size());
+    assertEquals(22,paths.size());
+    assertTrue(paths.contains("/workspaces/overview/risks"));
     assertTrue(paths.contains("/workspaces/overview/net-worth"));
     assertEquals(paths.size(),new HashSet<>(paths).size());
     for(String path:paths)

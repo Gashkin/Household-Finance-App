@@ -60,6 +60,7 @@ export default function MoneyPositionWorkspace({
   openDecision: () => void;
 }) {
   const identity=useIdentity();
+  const risks = identity?.modules.flatMap(module => module.pages).find(page => page.id === 'risks');
   const [asOf, setAsOf] = useState(todayInDublin());
   const [position, setPosition] = useState<Position | null>(null);
   const [selected, setSelected] = useState("");
@@ -377,7 +378,8 @@ export default function MoneyPositionWorkspace({
       <p>This limited view includes your own accounts and explicitly shared accounts. Other private accounts are excluded; these figures may be incomplete.</p>
       <p>
         Start with dated account evidence, review what moved, and check the
-        result against a statement. All accounts here are in EUR.
+        result against a statement. All accounts here are in EUR.{' '}
+        {risks && <a href={risks.path}>Check upcoming shortfalls and money risks</a>}
       </p>
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}

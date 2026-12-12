@@ -1,0 +1,83 @@
+{
+  "work_id": "GBD-48",
+  "page_id": "428d3419-fef0-818f-8a0d-eff184a7c127",
+  "branch": "story/48-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/MoneyRiskProjection.java",
+      "contains": [
+        "class MoneyRiskProjection",
+        "riskOutlook",
+        "minimumMinor"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/MoneyRiskInbox.java",
+      "contains": [
+        "class MoneyRiskInbox",
+        "SNOOZED",
+        "RESOLVED"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/MoneyRiskController.java",
+      "contains": [
+        "/api/risks",
+        "/decision"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/contracts/RiskEmails.java",
+      "contains": [
+        "class RiskEmails",
+        "eligible()",
+        "riskReminder"
+      ]
+    },
+    {
+      "path": "frontend/src/components/MoneyRisksWorkspace.tsx",
+      "contains": [
+        "Risk views",
+        "Money risks"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/ledger/MoneyRiskProjectionTest.java",
+      "contains": [
+        "class MoneyRiskProjectionTest"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/ledger/MoneyRiskInboxTest.java",
+      "contains": [
+        "concurrentDecisionsHaveOneWinnerAndDoNotTouchFinancialRecords"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/contracts/RiskEmailsTest.java",
+      "contains": [
+        "class RiskEmailsTest"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/workspace/MoneyRiskRecoveryTest.java",
+      "contains": [
+        "realRecalculationPreservesQuietDecisionsAndClosedHistoryThroughEncryptedRestore"
+      ]
+    },
+    {
+      "path": "frontend/e2e/money-risks.spec.ts",
+      "contains": [
+        "private shortfall",
+        "unknown saves"
+      ]
+    },
+    {
+      "path": "product/stories/money-risks.md",
+      "contains": [
+        "GBD-48",
+        "Optional email"
+      ]
+    }
+  ]
+}

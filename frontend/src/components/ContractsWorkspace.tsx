@@ -355,7 +355,7 @@ export default function ContractsWorkspace({ inbox, refreshInbox }: { inbox: Inb
   return <section className="bills-workspace contracts-workspace">
     <h2 tabIndex={-1} ref={heading}>Contracts &amp; subscriptions</h2>
     {links}
-    {identity?.canEdit && <ReviewEmailSettings />}
+    {identity?.canEdit && <ReviewEmailSettings initialOpen={query.get('view') === 'email'} />}
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     <fieldset className="contract-workspace-body" disabled={busy}>

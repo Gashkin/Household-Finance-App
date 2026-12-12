@@ -40,6 +40,7 @@ class ReviewEmailsTest {
     public boolean configured() { return configured; }
     public Result verification(String address, String value, String key) { code = value; return Result.ACCEPTED; }
     public Result reminder(String address, String key) { keys.add(key); return result; }
+    public Result riskReminder(String address, String key) { throw new AssertionError("No risk consent"); }
   }
   @TestConfiguration static class Config {
     @Bean MutableClock clock() { return new MutableClock(); }
