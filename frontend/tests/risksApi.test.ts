@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadRisks, RiskError, updateRisks } from '../src/api/risks.ts';
+import { disableRiskEmails, loadRisks, RiskError, updateRisks } from '../src/api/risks.ts';
 
 test('risk transport bypasses the cache and sends exact settings and revisions only on explicit writes', async t => {
   const { signal } = new AbortController();
@@ -32,4 +32,19 @@ test('failed decisions expose the status without replaying the write or surfacin
   await assert.rejects(updateRisks(2, { path: 'decision', id: 'item', action: 'ACKNOWLEDGE' }), error =>
     error instanceof RiskError && error.status === 409 && !error.message.includes('private'));
   assert.equal(attempts, 1);
+});
+
+test('standalone risk email opt-out needs no destination, revision, or inbox reload', async t => {
+  let status = 204;
+  const calls = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, '/api/risks/email');
+    assert.equal(options.method, 'DELETE');
+    assert.equal(options.body, undefined);
+    return new Response(null, { status });
+  });
+  await disableRiskEmails();
+  assert.equal(calls.mock.callCount(), 1);
+  status = 403;
+  await assert.rejects(disableRiskEmails(), error => error instanceof RiskError && error.status === 403);
+  assert.equal(calls.mock.callCount(), 2);
 });

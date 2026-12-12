@@ -61,6 +61,12 @@ export function loadRisks(signal: AbortSignal) {
   return request('', { signal });
 }
 
+// Revocation must work even when the inbox cannot be calculated or its revision is unknown.
+export async function disableRiskEmails() {
+  const response = await fetch('/api/risks/email', { method: 'DELETE', cache: 'no-store' });
+  if (response.status !== 204) throw new RiskError(response.status);
+}
+
 export function updateRisks(revision: number, { path, ...change }: RiskChange) {
   return request('/' + path, {
     method: path === 'decision' ? 'POST' : 'PUT',

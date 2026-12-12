@@ -61,6 +61,7 @@ public class MoneyRiskController {
   }
 
   @GetMapping
+  @Transactional
   public Response get() {
     return response(inbox.current());
   }
@@ -75,14 +76,19 @@ public class MoneyRiskController {
     return response(inbox.decide(body(request, Decision.class)));
   }
 
+  /** Always available to an authenticated editor, including when a forecast cannot load. */
+  @DeleteMapping("/email")
+  @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+  public void disable() {
+    emails.disable();
+  }
+
   @PutMapping("/email")
-  @Transactional
   public Response consent(HttpServletRequest request) throws IOException {
     var change = body(request, Email.class);
     if (change.enabled() == null) throw new IllegalArgumentException();
-    var view = inbox.advance(change.revision());
-    emails.consent(change.enabled(), change.destination());
-    return response(view);
+    emails.changeConsent(change.revision(), change.enabled(), change.destination());
+    return response(inbox.current());
   }
 
   @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)

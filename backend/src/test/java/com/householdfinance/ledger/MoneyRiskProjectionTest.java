@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional
 class MoneyRiskProjectionTest {
   @Autowired MoneyRiskProjection projection;
+  @Autowired MoneyRiskInbox inbox;
   @Autowired LedgerService ledger;
   @Autowired LedgerAuditRepository audit;
   @Autowired CommitmentService commitments;
@@ -113,6 +114,60 @@ class MoneyRiskProjectionTest {
 
   private static String text(Finding f) {
     return String.join(" ", f.risk().details());
+  }
+
+  @Test
+  void sharingAloneKeepsTheSnoozeAndItsDeliveryIdentityPrivate() {
+    String cash = account("CASH", "Current", "20");
+    card(cash, "Blue", "50", "25", today.plusDays(3));
+    var view = inbox.current();
+    var warning = view.items().stream().filter(i -> i.risk().kind().equals("CASH")).findFirst().orElseThrow();
+    var quiet = inbox.decide(new MoneyRiskInbox.Decision(view.revision(), warning.id(), "SNOOZE", today.plusDays(7)));
+    var owner = AccessContext.actor();
+    for (boolean shared : List.of(true, false)) {
+      ledger.share(cash, new LedgerService.Sharing(revision(cash), shared));
+      assertEquals(quiet, inbox.current());
+      assertFalse(inbox.eligible().orElseThrow().contains(warning.id()));
+      try {
+        AccessContext.enter(new AccessContext.Actor(id(), "Synthetic reader", Set.of("READER"), 0, false));
+        assertTrue(inbox.current().items().isEmpty());
+        assertTrue(inbox.current().history().isEmpty());
+      } finally {
+        AccessContext.enter(owner);
+      }
+    }
+    ledger.correctOpening(cash, new LedgerService.OpeningCorrection(
+        revision(cash), today.minusMonths(6), "10", "Synthetic balance change"));
+    assertTrue(inbox.current().items().stream().anyMatch(i -> i.risk().kind().equals("CASH")
+        && i.state().equals("OPEN") && !i.id().equals(warning.id())));
+  }
+
+  @Test
+  void conflictingStatementDatesRetainDecisionsAndRecoverWithoutChangingOtherBalances() {
+    String cash = account("CASH", "Current", "100");
+    String other = account("CASH", "Unrelated", "-6");
+    String debt = card(cash, "Blue", "50", "25", today.minusDays(1));
+    var view = inbox.current();
+    var warning = view.items().stream().filter(i -> i.risk().kind().equals("CASH")).findFirst().orElseThrow();
+    var quiet = inbox.decide(new MoneyRiskInbox.Decision(view.revision(), warning.id(), "ACKNOWLEDGE", null));
+    ledger.correctOpening(debt, new LedgerService.OpeningCorrection(
+        revision(debt), today, "-50", "Synthetic date change"));
+    var incomplete = inbox.current();
+    assertTrue(incomplete.problem().contains("opening"));
+    assertTrue(incomplete.items().stream().anyMatch(i -> i.risk().kind().equals("CARD")
+        && i.risk().details().stream().anyMatch(d -> d.contains("unknown"))));
+    assertTrue(incomplete.items().stream().anyMatch(i -> i.risk().account().equals("Unrelated")
+        && i.risk().kind().equals("EVIDENCE")));
+    assertTrue(incomplete.history().stream().noneMatch(e -> e.id().equals(warning.id()) && e.event().equals("RESOLVED")));
+    assertTrue(inbox.eligible().isEmpty());
+    ledger.correctOpening(debt, new LedgerService.OpeningCorrection(
+        revision(debt), today.minusMonths(6), "-50", "Synthetic date repair"));
+    var fixed = inbox.current();
+    assertNull(fixed.problem());
+    assertTrue(fixed.items().stream().anyMatch(i -> i.id().equals(warning.id()) && i.state().equals("ACKNOWLEDGED")));
+    assertTrue(fixed.history().containsAll(quiet.history()));
+    assertEquals(-600L, ledger.ownedPosition(today).accounts().stream()
+        .filter(a -> a.id().equals(other)).findFirst().orElseThrow().bookedMinor());
   }
 
   @Test

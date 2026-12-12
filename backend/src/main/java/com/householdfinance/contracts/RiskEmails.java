@@ -83,8 +83,21 @@ public class RiskEmails {
     return new Status(configured, !address.isEmpty(), address, enabled, message);
   }
 
+  /** Commit consent separately from the refreshed view. No forecast error can undo opt-out. */
   @Transactional
-  public void consent(boolean enabled, String destination) {
+  public void changeConsent(Long revision, boolean enabled, String destination) {
+    inbox.advance(revision);
+    consent(enabled, destination);
+  }
+
+  @Transactional
+  public void disable() {
+    consent(false, null);
+    inbox.invalidateRevision(AccessContext.userId());
+  }
+
+  @Transactional
+  void consent(boolean enabled, String destination) {
     AccessContext.requireEdit();
     String user = AccessContext.userId();
     if (!AccessContext.actor().equals(editor(user))) AccessService.forbidden();
@@ -165,8 +178,17 @@ public class RiskEmails {
     var previous = AccessContext.actor();
     try {
       AccessContext.enter(actor);
-      var open = inbox.eligible();
+      var eligible = inbox.eligible();
       var now = clock.instant();
+      if (eligible.isEmpty()) {
+        // Keep the original key and retry window through a temporary loss of evidence.
+        if (state.pending.removeIf(b -> ReviewEmailTransport.expired(b.first(), now))) {
+          state.failed = true;
+          save(user, state);
+        }
+        return null;
+      }
+      var open = eligible.orElseThrow();
       if (reserved == null) return reserve(user, state, open, now);
       dispatch(address, state, open, reserved, now);
       save(user, state);

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { useIdentity, type WorkspacePage } from '../api/access';
-import { loadRisks, RiskError, updateRisks, type RiskChange, type RiskInbox, type RiskItem } from '../api/risks';
+import { disableRiskEmails, loadRisks, RiskError, updateRisks, type RiskChange, type RiskInbox, type RiskItem } from '../api/risks';
 import { dateInputOffset } from '../domain/dates';
 import { minorToInput, money } from '../domain/money';
 
@@ -151,14 +151,18 @@ function History({ events }: { events: RiskInbox['history'] }) {
   </>;
 }
 
-function failure(error: unknown, saving: boolean) {
-  if (error instanceof RiskError) {
-    if ([401, 403].includes(error.status)) return 'Money risks are unavailable with your current access. Sign in again to check your permissions.';
-    if (error.status === 409) return 'Money risks changed. Reload the inbox and check the latest details before deciding.';
-    if (saving && error.status === 400) return 'Change rejected. Check your settings, date or verified address and try again.';
-  }
-  return saving ? 'The change could not be confirmed. Reload to check what was saved before trying again.'
-    : 'The risk inbox could not be loaded. Check your connection to the workspace and try again.';
+type Failure = { text: string; denied?: boolean };
+
+function failure(error: unknown, action: 'load' | 'save' | 'disable'): Failure {
+  const status = error instanceof RiskError ? error.status : 0;
+  if (status === 401 || status === 403) return {
+    denied: true, text: 'Money risks are unavailable with your current access. Sign in again to check your permissions.',
+  };
+  if (action === 'disable') return { text: 'Could not confirm that risk emails are disabled. Try again or reload the inbox.' };
+  if (status === 409) return { text: 'Money risks changed. Reload the inbox and check the latest details before deciding.' };
+  if (action === 'save' && status === 400) return { text: 'Change rejected. Check your settings, date or verified address and try again.' };
+  return { text: action === 'save' ? 'The change could not be confirmed. Reload to check what was saved before trying again.'
+    : 'The risk inbox could not be loaded. Check your connection to the workspace and try again.' };
 }
 
 export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
@@ -171,7 +175,7 @@ export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
   const [refresh, setRefresh] = useState(0);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<Failure | null>(null);
   const notice = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -181,7 +185,7 @@ export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
       setInbox(result);
       if (refresh) setMessage('Money risks refreshed.');
     }).catch(err => {
-      if (!controller.signal.aborted) setError(failure(err, false));
+      if (!controller.signal.aborted) setError(failure(err, 'load'));
     });
     return () => controller.abort();
   }, [refresh]);
@@ -191,17 +195,31 @@ export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
   }, [error, message]);
 
   function reload() {
-    setError('');
+    setError(null);
     setMessage('');
     setInbox(null);
     setFilter('open');
     setRefresh(count => count + 1);
   }
 
+  async function optOut() {
+    if (saving || inbox || !error || error.denied || !identity?.canEdit) return;
+    setSaving(true);
+    try {
+      await disableRiskEmails();
+      setError(null);
+      setMessage('Risk emails disabled.');
+    } catch (err) {
+      setError(failure(err, 'disable'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function save(change: RiskChange, confirmation: string) {
     if (!inbox || saving || !identity?.canEdit) return;
     setSaving(true);
-    setError('');
+    setError(null);
     setMessage('');
     try {
       setInbox(await updateRisks(inbox.revision, change));
@@ -210,7 +228,7 @@ export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
     } catch (err) {
       // Keep editable drafts only on a known validation rejection. Never display a stale or revoked snapshot.
       if (!(err instanceof RiskError && err.status === 400)) setInbox(null);
-      setError(failure(err, true));
+      setError(failure(err, 'save'));
     } finally {
       setSaving(false);
     }
@@ -225,9 +243,14 @@ export default function MoneyRisksWorkspace({ follow }: { follow: Follow }) {
       {inbox && !error && <button disabled={saving} onClick={reload}>Refresh risks</button>}
     </div>
     {(error || message) && <div tabIndex={-1} ref={notice} role={error ? 'alert' : 'status'}>
-      {error || message}{error && <> <button onClick={reload}>Reload inbox</button></>}
+      {error?.text ?? message}
+      {(error || !inbox) && <div className="report-actions">
+        <button disabled={saving} onClick={reload}>Reload inbox</button>
+        {error && !error.denied && !inbox && identity?.canEdit &&
+          <button disabled={saving} onClick={optOut}>Disable risk emails</button>}
+      </div>}
     </div>}
-    {!error && !inbox && <p role="status">Checking your accounts…</p>}
+    {!error && !message && !inbox && <p role="status">Checking your accounts…</p>}
     {saving && <p role="status">Saving…</p>}
     {inbox && <>
       <p className="risk-meta">{day(inbox.today)} – {day(inbox.end)} · Dublin time · Your accounts only · {money(inbox.bufferMinor)} buffer per account</p>

@@ -65,7 +65,9 @@ public class MoneyRiskProjection {
       sources.put(a.id(), evidence(findings, a, items, byAccount.get(a.id()), today));
     }
 
-    var checked = commitments.riskOutlook(today, today.plusDays(horizonDays));
+    boolean missingClose = statements.values().stream().anyMatch(s -> s.differenceMinor() == null);
+    var checked = missingClose ? new CommitmentService.CheckedOutlook(null, List.of(), List.of())
+        : commitments.riskOutlook(today, today.plusDays(horizonDays));
     checked.overdueIncome().stream()
         .collect(Collectors.groupingBy(Occurrence::accountId, LinkedHashMap::new, Collectors.toList()))
         .forEach((id, missed) -> {
@@ -81,7 +83,9 @@ public class MoneyRiskProjection {
     var events = new HashMap<String, Occurrence>();
     var forecast = new Forecast(today, bufferMinor, events, statements, sources);
     String problem = null;
-    if (!checked.broken().isEmpty()) {
+    if (missingClose) {
+      problem = "A debt statement predates its account opening. Check the opening date in Money position.";
+    } else if (!checked.broken().isEmpty()) {
       problem = "Cash projections are unavailable. Review changed activity matches in Plan ahead.";
       for (var o : checked.broken()) {
         var a = owned.get(o.accountId());
@@ -134,9 +138,10 @@ public class MoneyRiskProjection {
       var e = i.entry();
       return List.of(e.id, e.date, e.amountMinor, e.status, i.issues());
     }).toList();
-    String material = hash(a.revision(), a.bookedMinor(), a.pendingDebitMinor(), a.reconciledDate(),
+    // Sharing increments the ledger revision even when none of the evidence changes.
+    String material = hash(a.openingDate(), a.bookedMinor(), a.pendingDebitMinor(), a.reconciledDate(),
         cash && a.reconciled(), rows, old, s == null ? null : s.statement(), s == null ? null :
-            List.of(s.terms().paymentAccountId(), s.differenceMinor(), s.reconciled(), s.pending(),
+            Arrays.asList(s.terms().paymentAccountId(), s.differenceMinor(), s.reconciled(), s.pending(),
                 s.paidMinor(), Objects.toString(s.minimumMinor(), "unknown")));
 
     var details = new ArrayList<String>();
@@ -154,7 +159,10 @@ public class MoneyRiskProjection {
         if (!s.statement().complete()) details.add("Statement components are incomplete.");
         if (s.terms().kind().equals("CARD") && s.minimumMinor() == null)
           details.add("The minimum is unknown. Check the card statement.");
-        if (s.differenceMinor() != 0)
+        if (s.differenceMinor() == null)
+          details.add("Statement close " + date + " precedes the account opening on " + a.openingDate()
+              + ". Check both dates in Money position.");
+        else if (s.differenceMinor() != 0)
           details.add("The statement and ledger differ by " + euro(Math.abs(s.differenceMinor())) + ".");
         if (!s.reconciled() || s.pending())
           details.add("Check the closing balance and any pending activity for " + date + ".");

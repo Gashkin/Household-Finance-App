@@ -428,7 +428,7 @@ public class DebtService {
 
   /** Current statement evidence, independent of whether a cash projection is available. */
   record StatementEvidence(
-      String debtId, Terms terms, Statement statement, long differenceMinor,
+      String debtId, Terms terms, Statement statement, Long differenceMinor,
       boolean reconciled, boolean pending, long paidMinor, Long minimumMinor) {}
 
   List<StatementEvidence> riskStatements(
@@ -445,7 +445,8 @@ public class DebtService {
           && cashIds.contains(terms.paymentAccountId()), "Debt source no longer available");
       var s = latestStatement(debt, baseline);
       if (s == null) continue;
-      var closing = account(terms.accountId(), s.end(), "DEBT");
+      // An opening-date correction can leave a previously valid statement outside the ledger.
+      var closing = current.openingDate().isAfter(s.end()) ? null : account(terms.accountId(), s.end(), "DEBT");
       long balance = LedgerService.money(s.balanceEuro());
       long linked = paid(debt, s.end(), baseline, cashIds);
       Long minimum = null;
@@ -454,8 +455,9 @@ public class DebtService {
         long remaining = Math.min(balance - linked, -current.bookedMinor());
         minimum = Math.max(0, Math.min(remaining, amount(s.minimumEuro()) - linked));
       }
-      result.add(new StatementEvidence(debt.id(), terms, s, closing.bookedMinor() + balance,
-          closing.reconciled(), closing.pendingEntries() > 0, linked, minimum));
+      result.add(new StatementEvidence(debt.id(), terms, s,
+          closing == null ? null : closing.bookedMinor() + balance, closing != null && closing.reconciled(),
+          closing != null && closing.pendingEntries() > 0, linked, minimum));
     }
     return result;
   }

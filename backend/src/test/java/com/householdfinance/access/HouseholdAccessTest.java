@@ -106,6 +106,14 @@ class HouseholdAccessTest {
     assertEquals(rev + 1, saved.path("revision").asLong());
     mvc.perform(send("POST", "/api/risks/decision", owner, command)).andExpect(status().isConflict());
     assertEquals(saved, invoke("GET", "/api/risks", owner, null, 200));
+    mvc.perform(delete("/api/risks/email").cookie(owner)).andExpect(status().isForbidden());
+    mvc.perform(delete("/api/risks/email").cookie(viewer).header("X-Workspace-Request", "1"))
+        .andExpect(status().isForbidden());
+    mvc.perform(delete("/api/risks/email").cookie(owner).header("X-Workspace-Request", "1"))
+        .andExpect(status().isNoContent());
+    var disabled = invoke("GET", "/api/risks", owner, null, 200);
+    assertFalse(disabled.path("email").path("enabled").asBoolean());
+    assertEquals(saved.path("history"), disabled.path("history"));
     grant("riskeditor", "ADMIN");
     mvc.perform(send("GET", "/api/risks", editor, null)).andExpect(status().isUnauthorized());
     mvc.perform(send("GET", "/api/risks", login("riskeditor", MEMBER), null)).andExpect(status().isForbidden());

@@ -145,6 +145,71 @@ class RiskEmailsTest {
         "text", "Open your Finance App and check Money risks. You can manage these email reminders there."));
   }
 
+  @Test void initialEmptyViewCannotEnableAfterSameAddressReverification() {
+    when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(
+        new MoneyRiskProjection.Result(false, null, List.of()));
+    verify();
+    long generation = inbox.current().revision();
+    assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM LEDGER_REVIEW_RECORDS", Integer.class));
+    clock.now = clock.now.plusSeconds(601);
+    verify();
+    assertNotEquals(generation, inbox.current().revision());
+    assertEquals(409, assertThrows(ResponseStatusException.class,
+        () -> emails.changeConsent(generation, true, ADDRESS)).getStatusCode().value());
+    assertFalse(emails.status().enabled());
+    when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(risks("first"));
+    emails.evaluate();
+    assertTrue(mail.sent.isEmpty());
+    emails.changeConsent(inbox.current().revision(), true, ADDRESS);
+    emails.evaluate();
+    assertEquals(1, mail.sent.size());
+  }
+
+  @Test void pendingRetrySurvivesUnknownEligibilityAtReservationAndAtDispatch() {
+    optIn();
+    mail.result = Result.RETRY;
+    emails.evaluate();
+    var first = mail.sent.getFirst();
+    var blocked = new MoneyRiskProjection.Result(true, "Repair a match", List.of());
+    when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(blocked);
+    clock.now = clock.now.plusSeconds(61);
+    emails.evaluate();
+    assertEquals(1, mail.sent.size());
+    assertTrue(emails.status().status().contains("pending"));
+    when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(risks("original"), blocked);
+    emails.evaluate();
+    assertEquals(1, mail.sent.size());
+    assertTrue(emails.status().status().contains("pending"));
+    when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(risks("original"));
+    clock.now = clock.now.plusSeconds(121);
+    mail.result = Result.ACCEPTED;
+    emails.evaluate();
+    emails.evaluate();
+    assertEquals(List.of(first, first), mail.sent);
+    assertFalse(emails.status().status().contains("pending"));
+  }
+
+  @Test void forecastFailureCannotBlockOptOutOrReviveQueuedMail() {
+    optIn();
+    mail.result = Result.RETRY;
+    emails.evaluate();
+    var view = inbox.current();
+    org.mockito.Mockito.doThrow(new IllegalArgumentException("Unavailable")).when(projection)
+        .calculate(any(), anyInt(), anyLong());
+    assertThrows(IllegalArgumentException.class, inbox::current);
+    emails.changeConsent(view.revision(), false, null);
+    assertFalse(emails.status().enabled());
+    emails.disable();
+    org.mockito.Mockito.doReturn(risks("original", "new")).when(projection)
+        .calculate(any(), anyInt(), anyLong());
+    clock.now = clock.now.plusSeconds(121);
+    new RiskEmails(jdbc, json, access, contracts, mail, inbox, transactions, clocks).evaluate();
+    assertEquals(1, mail.sent.size());
+    assertFalse(emails.status().enabled());
+    assertTrue(jdbc.queryForObject("SELECT PAYLOAD FROM LEDGER_REVIEW_RECORDS WHERE KIND='RISK_EMAIL'",
+        String.class).contains("\"pending\":[]"));
+  }
+
   @Test void sameAddressChallengeCancelsQueuedMailAndInvalidatesStaleWrites() {
     optIn();
     mail.result = Result.RETRY;

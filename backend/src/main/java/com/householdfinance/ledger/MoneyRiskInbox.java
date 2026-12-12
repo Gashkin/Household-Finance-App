@@ -41,7 +41,7 @@ public class MoneyRiskInbox {
   }
   private record Saved(int horizonDays, long bufferMinor, Map<String, Occurrence> active,
       List<Event> history) {}
-  private record Version(long revision, Saved saved) {}
+  private record Version(long revision, Saved saved, boolean persisted) {}
 
   private final JdbcTemplate jdbc;
   private final ObjectMapper json;
@@ -58,29 +58,29 @@ public class MoneyRiskInbox {
 
   public View current() {
     AccessContext.requireRead();
-    return reconcile(read(), null, null, false);
+    return reconcile(read(), null, null);
   }
 
   public View configure(Settings change) {
     AccessContext.requireEdit();
     var current = read();
     checkRevision(current, change.revision());
-    return reconcile(current, change, null, false);
+    return reconcile(current, change, null);
   }
 
   public View decide(Decision decision) {
     AccessContext.requireEdit();
     var current = read();
     checkRevision(current, decision.revision());
-    return reconcile(current, null, decision, false);
+    return reconcile(current, null, decision);
   }
 
-  /** Share the inbox revision with consent changes in the controller's transaction. */
-  public View advance(Long revision) {
+  /** Advance consent without projecting. Revocation must not depend on valid forecast sources. */
+  public void advance(Long revision) {
     AccessContext.requireEdit();
     var current = read();
     checkRevision(current, revision);
-    return reconcile(current, null, null, true);
+    save(current, current.saved());
   }
 
   /** Invalidate stale consent forms on verification restart or editor loss, even for the same address. */
@@ -90,12 +90,13 @@ public class MoneyRiskInbox {
         """, id(user), user, KIND);
   }
 
-  public Set<String> eligible() {
+  /** An unavailable projection must suspend retries, whereas an empty set cancels them. */
+  public Optional<Set<String>> eligible() {
     AccessContext.requireEdit();
     var view = current();
-    if (view.problem() != null) return Set.of();
-    return view.items().stream().filter(i -> i.state().equals("OPEN")).map(Item::id)
-        .collect(Collectors.toUnmodifiableSet());
+    if (view.problem() != null) return Optional.empty();
+    return Optional.of(view.items().stream().filter(i -> i.state().equals("OPEN")).map(Item::id)
+        .collect(Collectors.toUnmodifiableSet()));
   }
 
   private static void checkRevision(Version current, Long revision) {
@@ -111,7 +112,7 @@ public class MoneyRiskInbox {
     if (!valid) throw new IllegalArgumentException("Check the risk settings or decision and try again.");
   }
 
-  private View reconcile(Version version, Settings settings, Decision decision, boolean advance) {
+  private View reconcile(Version version, Settings settings, Decision decision) {
     Instant now = clock.instant();
     LocalDate today = now.atZone(DUBLIN).toLocalDate();
     Saved old = version.saved();
@@ -160,7 +161,7 @@ public class MoneyRiskInbox {
     });
     Saved next = new Saved(days, buffer, active, history);
     long revision = version.revision();
-    if (advance || !old.equals(next)) save(++revision, next);
+    if (!old.equals(next)) revision = save(version, next);
     return new View(revision, today, today.plusDays(days), days, buffer, result.hasAccounts(),
         result.problem(), List.copyOf(items), List.copyOf(history.reversed()));
   }
@@ -195,12 +196,22 @@ public class MoneyRiskInbox {
     return jdbc.query("""
         SELECT REVISION,PAYLOAD FROM LEDGER_REVIEW_RECORDS
         WHERE ID=? AND OWNER_ID=? AND KIND=?
-        """, (rs, n) -> new Version(rs.getLong(1), decode(json, rs.getString(2))),
+        """, (rs, n) -> new Version(rs.getLong(1), decode(json, rs.getString(2)), true),
         id(user), user, KIND).stream().findFirst()
-        .orElseGet(() -> new Version(0, new Saved(30, 0, Map.of(), List.of())));
+        .orElseGet(() -> {
+          // Even an empty inbox may display a verified address. Its first revision uses
+          // GBD-40's durable challenge timestamp (requests are at least ten minutes apart).
+          // No placeholder row is created by viewing an otherwise empty restore target.
+          long generation = jdbc.query("""
+              SELECT REQUESTED_AT FROM REVIEW_EMAIL_PREFERENCES WHERE USER_ID=? AND VERIFIED=TRUE
+              """, (rs, n) -> rs.getTimestamp(1).toInstant().toEpochMilli(), user)
+              .stream().findFirst().orElse(0L);
+          return new Version(generation, new Saved(30, 0, Map.of(), List.of()), false);
+        });
   }
 
-  private void save(long revision, Saved saved) {
+  private long save(Version previous, Saved saved) {
+    long revision = Math.incrementExact(previous.revision());
     String user = AccessContext.userId();
     String payload;
     try {
@@ -209,14 +220,15 @@ public class MoneyRiskInbox {
       throw new IllegalStateException("Risk history could not be saved");
     }
     // The workspace guard also serializes first use and offline catch-up with ledger edits.
-    if (revision == 1) {
+    if (!previous.persisted()) {
       jdbc.update("""
           INSERT INTO LEDGER_REVIEW_RECORDS(ID, OWNER_ID, KIND, REVISION, PAYLOAD) VALUES(?,?,?,?,?)
           """, id(user), user, KIND, revision, payload);
     } else if (jdbc.update("""
         UPDATE LEDGER_REVIEW_RECORDS SET REVISION=?, PAYLOAD=?
         WHERE ID=? AND OWNER_ID=? AND KIND=? AND REVISION=?
-        """, revision, payload, id(user), user, KIND, revision - 1) != 1) throw stale();
+        """, revision, payload, id(user), user, KIND, previous.revision()) != 1) throw stale();
+    return revision;
   }
 
   private static Saved decode(ObjectMapper json, String payload) {

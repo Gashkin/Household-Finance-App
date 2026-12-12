@@ -183,13 +183,32 @@ test('recover from failed reads and unknown saves, keep overdue evidence visible
       lowMinor: null, gapMinor: null, links: ['debts', 'review'], details: ['Coverage unknown until the projection is repaired.'],
     } }],
   };
-  let offline = true;
-  await page.route('**/api/risks', route => offline ? route.fulfill({ status: 503 }) : route.fulfill({ json: current }));
+  let readFailure = 503;
+  let reads = 0;
+  const revocations: string[] = [];
+  await page.route('**/api/risks', route => {
+    reads++;
+    return readFailure ? route.fulfill({ status: readFailure }) : route.fulfill({ json: current });
+  });
+  await page.route('**/api/risks/email', route => {
+    revocations.push(route.request().method());
+    return route.fulfill({ status: revocations.length === 1 ? 503 : 204 });
+  });
   await page.route('**/api/risks/decision', route => route.abort());
   await page.goto(risksPath);
   const main = page.getByRole('main');
   await expect(main.getByRole('alert')).toContainText('could not be loaded');
-  offline = false;
+  const disable = main.getByRole('button', { name: 'Disable risk emails' });
+  const initialReads = reads;
+  await expect(main.getByRole('button', { name: 'Enable risk emails' })).toHaveCount(0);
+  await disable.press('Enter');
+  await expect(main.getByRole('alert')).toContainText('Could not confirm that risk emails are disabled');
+  await disable.press('Enter');
+  await expect(main.getByRole('status')).toContainText('Risk emails disabled.');
+  await expect(disable).toHaveCount(0);
+  expect(revocations).toEqual(['DELETE', 'DELETE']);
+  expect(reads).toBe(initialReads);
+  readFailure = 0;
   await main.getByRole('button', { name: 'Reload inbox' }).press('Enter');
   await expect(main.getByRole('alert')).toContainText('Incomplete outlook');
   await expect(main.getByRole('link', { name: 'Check matches in Plan ahead' })).toBeVisible();
@@ -203,8 +222,14 @@ test('recover from failed reads and unknown saves, keep overdue evidence visible
   await main.getByRole('button', { name: 'Acknowledge', exact: true }).click();
   await expect(main.getByRole('alert')).toContainText('could not be confirmed');
   await expect(main.getByText(label)).toHaveCount(0);
+  await expect(disable).toBeVisible();
+  await expect(main.getByRole('button', { name: 'Enable risk emails' })).toHaveCount(0);
   await main.getByRole('button', { name: 'Reload inbox' }).click();
   await expect(main.getByRole('button', { name: 'Open (1)' })).toBeVisible();
+  readFailure = 403;
+  await main.getByRole('button', { name: 'Refresh risks' }).click();
+  await expect(main.getByRole('alert')).toContainText('current access');
+  await expect(disable).toHaveCount(0);
 });
 
 test('verify via contract settings and opt in separately for a specific risk email destination', async ({ page, request }) => {

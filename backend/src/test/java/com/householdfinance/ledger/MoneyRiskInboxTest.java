@@ -63,7 +63,7 @@ class MoneyRiskInboxTest {
         () -> inbox.decide(new Decision(initial.revision(), id, "SNOOZE", date)));
     assertEquals(initial, inbox.current());
     var quiet = inbox.decide(new Decision(initial.revision(), id, "SNOOZE", date.plusDays(1)));
-    assertTrue(inbox.eligible().isEmpty());
+    assertTrue(inbox.eligible().orElseThrow().isEmpty());
     assertEquals(quiet, inbox.current());
     clock.now = Instant.parse("2026-06-09T23:00:00Z");
     jdbc.update("UPDATE HOUSEHOLD_USERS SET STATE='DISABLED' WHERE ID='owner'");
@@ -84,7 +84,7 @@ class MoneyRiskInboxTest {
     var awake = inbox.current();
     assertEquals(date.plusDays(1), awake.today());
     assertEquals(quiet.revision() + 1, awake.revision());
-    assertEquals(Set.of(id), inbox.eligible());
+    assertEquals(Set.of(id), inbox.eligible().orElseThrow());
     assertEquals("REOPENED", awake.history().getFirst().event());
   }
 
@@ -92,7 +92,7 @@ class MoneyRiskInboxTest {
     var view = inbox.current();
     var id = view.items().getFirst().id();
     var ack = inbox.decide(new Decision(view.revision(), id, "ACKNOWLEDGE", null));
-    assertTrue(inbox.eligible().isEmpty());
+    assertTrue(inbox.eligible().orElseThrow().isEmpty());
     when(projection.calculate(any(), anyInt(), anyLong())).thenReturn(
         new Result(true, "Repair the link", List.of()));
     assertEquals(ack.history(), inbox.current().history());
