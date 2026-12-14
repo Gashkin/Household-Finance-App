@@ -27,6 +27,7 @@ import ReportsWorkspace from './components/ReportsWorkspace';
 import WorkspaceRecovery from './components/WorkspaceRecovery';
 
 const ClaimsWorkspace = lazy(() => import('./components/ClaimsWorkspace'));
+const MoneyRisksWorkspace = lazy(() => import('./components/MoneyRisksWorkspace'));
 const SharedExpensesWorkspace = lazy(() => import('./components/SharedExpensesWorkspace'));
 
 function currentRoute() {
@@ -137,6 +138,9 @@ function App() {
         return identity?.canEdit
           ? <MoneyPositionWorkspace openDecision={() => openItem('decision')} />
           : <PermittedPosition />;
+      case 'risks': return <Suspense fallback={<p role="status">Loading money risks…</p>}>
+        <MoneyRisksWorkspace follow={follow} />
+      </Suspense>;
       case 'net-worth': return <NetWorthWorkspace />;
       case 'reports': return <ReportsWorkspace />;
       case 'member': return <MemberWorkspace />;

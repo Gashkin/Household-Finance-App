@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useIdentity } from '../api/access';
 import { contracts } from '../api/contracts';
 
 type Status = { configured: boolean; address: string; verified: boolean; enabled: boolean;
   deliveries: { STATE: string; TOTAL: number }[] };
 
-export function ReviewEmailSettings() {
+export function ReviewEmailSettings({ initialOpen }: { initialOpen: boolean }) {
+  const risks = useIdentity()?.modules.flatMap(module => module.pages).find(page => page.id === 'risks');
   const [status, setStatus] = useState<Status | null>(null);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
@@ -29,7 +31,7 @@ export function ReviewEmailSettings() {
   function verifyAddress(event: FormEvent) {
     event.preventDefault(); void change('/verification', { address }, 'Verification email requested. Check your inbox for the code.');
   }
-  return <details className="bill-row">
+  return <details className="bill-row" open={initialOpen}>
     <summary>Email reminders</summary>
     <p>Opt in to a generic email when a contract or subscription review is due. Emails contain no provider, plan,
       cost or account details. Sending shares your email address with the configured mail provider.</p>
@@ -40,6 +42,8 @@ export function ReviewEmailSettings() {
       <p>{status.configured ? (status.enabled ? 'Email reminders are on.' : 'Email reminders are off.')
         : 'Email sending is not configured on this installation. Ask the operator to configure it.'}</p>
       {status.configured && <>
+        {risks && <p>Requesting a new code switches off money risk emails, even for the same address.
+          After verification, return to <a href={risks.path}>Money risks</a> to enable them separately.</p>}
         <form onSubmit={verifyAddress}>
           <label>Email address<input type="email" required maxLength={254} value={address} onChange={e => setAddress(e.target.value)} /></label>
           <button type="submit">Send verification code</button>

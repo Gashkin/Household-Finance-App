@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 const modules = {
   'Money position': 'Overview',
+  'Money risks': 'Overview',
   'Reports': 'Overview',
   'Net worth': 'Overview',
   'Spending & purchases': 'Activity',

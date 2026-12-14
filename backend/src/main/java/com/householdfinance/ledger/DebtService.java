@@ -400,6 +400,10 @@ public class DebtService {
             .filter(a -> a.owned() && a.kind().equals("CASH"))
             .map(LedgerService.AccountView::id)
             .collect(java.util.stream.Collectors.toSet());
+    return paid(d, after, through, cashIds);
+  }
+
+  private long paid(Debt d, LocalDate after, LocalDate through, Set<String> cashIds) {
     long paid = 0;
     for (var e : entries.findByAccountIdOrderByDateAscReferenceAsc(d.terms().accountId()))
       if (e.date.isAfter(after)
@@ -420,6 +424,49 @@ public class DebtService {
           paid = Math.addExact(paid, e.amountMinor);
       }
     return paid;
+  }
+
+  /** Current statement evidence, independent of whether a cash projection is available. */
+  record StatementEvidence(
+      String debtId, Terms terms, Statement statement, Long differenceMinor,
+      boolean reconciled, boolean pending, long paidMinor, Long minimumMinor) {}
+
+  List<StatementEvidence> riskStatements(
+      LocalDate baseline, Map<String, LedgerService.AccountView> owned) {
+    var cashIds = owned.values().stream()
+        .filter(a -> a.owned() && a.kind().equals("CASH"))
+        .map(LedgerService.AccountView::id)
+        .collect(java.util.stream.Collectors.toSet());
+    var result = new ArrayList<StatementEvidence>();
+    for (var debt : read().debts()) {
+      var terms = debt.terms();
+      var current = owned.get(terms.accountId());
+      check(current != null && current.owned() && current.kind().equals("DEBT")
+          && cashIds.contains(terms.paymentAccountId()), "Debt source no longer available");
+      var s = latestStatement(debt, baseline);
+      if (s == null) continue;
+      // An opening-date correction can leave a previously valid statement outside the ledger.
+      var closing = current.openingDate().isAfter(s.end()) ? null : account(terms.accountId(), s.end(), "DEBT");
+      long balance = LedgerService.money(s.balanceEuro());
+      long linked = paid(debt, s.end(), baseline, cashIds);
+      Long minimum = null;
+      if (terms.kind().equals("CARD") && s.minimumEuro() != null && !s.minimumEuro().isBlank()) {
+        // The contractual minimum is part of the statement reservation, never a second bill.
+        long remaining = Math.min(balance - linked, -current.bookedMinor());
+        minimum = Math.max(0, Math.min(remaining, amount(s.minimumEuro()) - linked));
+      }
+      result.add(new StatementEvidence(debt.id(), terms, s,
+          closing == null ? null : closing.bookedMinor() + balance, closing != null && closing.reconciled(),
+          closing != null && closing.pendingEntries() > 0, linked, minimum));
+    }
+    return result;
+  }
+
+  private Statement latestStatement(Debt debt, LocalDate baseline) {
+    return debt.statements().stream()
+        .filter(x -> !x.end().isAfter(baseline))
+        .reduce((a, b) -> b)
+        .orElse(null);
   }
 
   private Row row(Debt d) {
@@ -738,11 +785,7 @@ public class DebtService {
             .collect(java.util.stream.Collectors.toSet());
     for (var d : read().debts()) {
       if (!accounts.contains(d.terms().accountId())) continue;
-      var s =
-          d.statements().stream()
-              .filter(x -> !x.end().isAfter(baseline))
-              .reduce((a, b) -> b)
-              .orElse(null);
+      var s = latestStatement(d, baseline);
       if (s == null) {
         warnings.add(
             d.terms().name()
@@ -779,15 +822,13 @@ public class DebtService {
       LocalDate from, LocalDate end, LocalDate baseline) {
     var out = new ArrayList<CommitmentService.Occurrence>();
     for (var d : read().debts()) {
-      var s =
-          d.statements().stream()
-              .filter(x -> !x.end().isAfter(baseline))
-              .reduce((a, b) -> b)
-              .orElse(null);
+      var s = latestStatement(d, baseline);
       if (s == null) continue;
       var t = d.terms();
       var a = account(t.accountId(), baseline, "DEBT");
       if (a.bookedMinor() >= 0) continue;
+      // The same closing ledger is used for every installment of a given statement.
+      var closing = account(t.accountId(), s.end(), "DEBT");
       for (var payment : remainingContract(d, s, baseline)) {
         LocalDate date = payment.date();
         if (date.isAfter(end)) break;
@@ -804,9 +845,7 @@ public class DebtService {
               "Contractual maturity: any remaining principal is reserved as a balloon. Obtain a"
                   + " lender payoff quote for final accrual and fees.");
         if (!s.complete()) warnings.add("Incomplete debt statement; repayment is illustrative.");
-        if (account(t.accountId(), s.end(), "DEBT").bookedMinor()
-                + LedgerService.money(s.balanceEuro())
-            != 0)
+        if (closing.bookedMinor() + LedgerService.money(s.balanceEuro()) != 0)
           warnings.add(
               "Debt statement differs from ledger; review reconciliation before relying on"
                   + " outlook.");

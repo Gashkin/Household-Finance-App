@@ -306,6 +306,17 @@ public class CommitmentService {
     return earliest.isBefore(LocalDate.of(2000,1,1))?LocalDate.of(2000,1,1):earliest.isBefore(baseline)?earliest:baseline;
   }
   @Transactional(readOnly=true) public Outlook outlook(LocalDate baseline,LocalDate end,boolean uncertain,boolean cashOnly){
+    var checked=checkedOutlook(baseline,end,uncertain,cashOnly,today());
+    check(checked.broken().isEmpty(),"Linked activity changed or settled; review its match in Upcoming before calculating a new outlook");
+    return checked.outlook();
+  }
+  // Broken matches are actionable evidence for the inbox. Return them without throwing
+  // across a transaction boundary and marking a caller's reconciliation rollback-only.
+  record CheckedOutlook(Outlook outlook,List<Occurrence> broken,List<Occurrence> overdueIncome) {}
+  CheckedOutlook riskOutlook(LocalDate baseline,LocalDate end){
+    return checkedOutlook(baseline,end,false,false,baseline);
+  }
+  private CheckedOutlook checkedOutlook(LocalDate baseline,LocalDate end,boolean uncertain,boolean cashOnly,LocalDate asOf){
     date(baseline);date(end);check(!baseline.isAfter(today())&&!baseline.isBefore(today().minusYears(1))&&end.isAfter(baseline)&&!end.isAfter(baseline.plusMonths(12)),"Choose 1 to 12 calendar months after a baseline within the past year");
     var state=visible(read());var position=ledger.position(baseline);var cash=position.accounts().stream().filter(a->a.owned()&&a.kind().equals("CASH")).toList();
     var ids=cash.stream().map(LedgerService.AccountView::id).collect(java.util.stream.Collectors.toSet());
@@ -313,9 +324,12 @@ public class CommitmentService {
     // offset (31) fit within 124 days; linked income overrides can move 62 days
     // plus the two linked offsets (62). Keep all supported pre-anchor obligations.
     var all=new ArrayList<>(occurrences(state,resolvedStart(state,baseline),end,baseline));all.addAll(debts.obligations(LocalDate.of(2000,1,1),end,baseline));var warnings=new ArrayList<String>(debts.forecastWarnings(baseline));
-    check(all.stream().noneMatch(o->o.state().equals("MATCH_NEEDS_REVIEW")),"Linked activity changed or settled; review its match in Upcoming before calculating a new outlook");
     check(state.schedules().stream().flatMap(x->x.versions().stream()).allMatch(v->ids.contains(v.rule().accountId())&&(v.rule().counterpartId()==null||v.rule().counterpartId().isBlank()||ids.contains(v.rule().counterpartId()))),"Starting evidence excludes a scheduled account; choose a later baseline");
     check(all.stream().allMatch(o->ids.contains(o.accountId())),"Starting evidence excludes a debt payment account; choose a later baseline");
+    var broken=all.stream().filter(o->o.state().equals("MATCH_NEEDS_REVIEW")).toList();
+    var missing=all.stream().filter(o->o.direction().equals("INCOME")&&o.certainty().equals("EXPECTED")
+        &&o.date().isBefore(asOf)&&!o.suppressed()&&o.entryId()==null).toList();
+    if(!broken.isEmpty())return new CheckedOutlook(null,broken,missing);
     for(var o:all){warnings.addAll(o.warnings());if(o.state().equals("OVERDUE")||o.state().equals("DATA_UNCONFIRMED"))warnings.add(o.name()+": "+o.state()+"; unpaid expenses stay reserved and overdue income is not assumed received.");}
     boolean ready=!cash.isEmpty()&&cash.stream().allMatch(LedgerService.AccountView::reconciled)&&baseline.equals(today())&&warnings.isEmpty()&&!uncertain;
     if(cash.isEmpty())warnings.add("No owned cash accounts. Create and review account evidence in Money position. Existing dated/manual plans remain available in Starting evidence & saved plan.");
@@ -323,18 +337,18 @@ public class CommitmentService {
     if(!baseline.equals(today()))warnings.add("Historical baseline: later actual activity is not incorporated automatically. Refresh after reviewing actuals.");
     if(uncertain)warnings.add("Upside scenario includes uncertain income; never current cash.");
     warnings.add("Forecast only. Pending debits are reserved once. Budgets do not move cash. Expenses precede same-day income. Existing dated plan is retained separately; do not enter the same expectation twice.");
-    List<CashLine> lines=new ArrayList<>();for(var a:cash)lines.add(project(a.id(),a.name(),add(a.bookedMinor(),-a.pendingDebitMinor()),baseline,end,all,uncertain,cashOnly));
-    long starting=0;for(var a:lines)starting=add(starting,a.startingMinor());var household=project(null,"Permitted owned household cash",starting,baseline,end,all,uncertain,cashOnly);
-    return new Outlook(baseline,end,ready,List.copyOf(new LinkedHashSet<>(warnings)),all,household,List.copyOf(lines));
+    List<CashLine> lines=new ArrayList<>();for(var a:cash)lines.add(project(a.id(),a.name(),add(a.bookedMinor(),-a.pendingDebitMinor()),baseline,end,all,uncertain,cashOnly,asOf));
+    long starting=0;for(var a:lines)starting=add(starting,a.startingMinor());var household=project(null,"Permitted owned household cash",starting,baseline,end,all,uncertain,cashOnly,asOf);
+    return new CheckedOutlook(new Outlook(baseline,end,ready,List.copyOf(new LinkedHashSet<>(warnings)),all,household,List.copyOf(lines)),List.of(),missing);
   }
-  private boolean appliesIncome(Occurrence o,boolean uncertain,boolean cashOnly){return o.state().equals("MATCHED")||(!cashOnly&&!o.date().isBefore(today())&&(o.certainty().equals("EXPECTED")||uncertain));}
+  private boolean appliesIncome(Occurrence o,boolean uncertain,boolean cashOnly,LocalDate asOf){return o.state().equals("MATCHED")||(!cashOnly&&!o.date().isBefore(asOf)&&(o.certainty().equals("EXPECTED")||uncertain));}
   /** Shared with the snapshot: certainty of receipt is independent of amount/date precision. */
   public String baselineTreatment(Occurrence o){
     AccessContext.requireRead();
     if(o.state().equals("SKIPPED"))return "CANCELLED";
     if(o.state().equals("MATCH_NEEDS_REVIEW"))return "REVIEW_REQUIRED";
     if(o.suppressed())return o.state().equals("MATCHED")?"INCORPORATED":o.state().equals("PENDING_RESERVED")?"RESERVED":"SUPPRESSED";
-    if(o.direction().equals("INCOME")&&!appliesIncome(o,false,false))return o.date().isBefore(today())?"OVERDUE_INCOME_EXCLUDED":"UPSIDE_ONLY";
+    if(o.direction().equals("INCOME")&&!appliesIncome(o,false,false,today()))return o.date().isBefore(today())?"OVERDUE_INCOME_EXCLUDED":"UPSIDE_ONLY";
     return "OUTSTANDING";
   }
   /** Apply scenario assumptions using the same account and household projection rules. */
@@ -351,6 +365,9 @@ public class CommitmentService {
   }
 
   private CashLine project(String account,String name,long starting,LocalDate baseline,LocalDate end,List<Occurrence> rows,boolean uncertain,boolean cashOnly){
+    return project(account,name,starting,baseline,end,rows,uncertain,cashOnly,today());
+  }
+  private CashLine project(String account,String name,long starting,LocalDate baseline,LocalDate end,List<Occurrence> rows,boolean uncertain,boolean cashOnly,LocalDate asOf){
     long balance=starting,low=starting;LocalDate lowDate=baseline,shortfall=balance<0?baseline:null;List<Point> days=new ArrayList<>();
     for(LocalDate date=baseline.plusDays(1);!date.isAfter(end);date=date.plusDays(1)){
       long out=0,in=0;List<String> source=new ArrayList<>();
@@ -362,7 +379,7 @@ public class CommitmentService {
           if(account==null&&paired)continue;
           if(own)out=add(out,amount);if(account!=null&&paired&&account.equals(o.counterpartId()))in=add(in,amount);
         }else if(own&&o.direction().equals("EXPENSE"))out=add(out,amount);
-        else if(own&&appliesIncome(o,uncertain,cashOnly))in=add(in,amount);
+        else if(own&&appliesIncome(o,uncertain,cashOnly,asOf))in=add(in,amount);
         if(own||Objects.equals(account,o.counterpartId()))source.add(o.id());
       }
       long dailyLow=add(balance,-out),closing=add(dailyLow,in);if(dailyLow<low){low=dailyLow;lowDate=date;}if(shortfall==null&&dailyLow<0)shortfall=date;days.add(new Point(date,balance,out,in,dailyLow,closing,List.copyOf(source)));balance=closing;

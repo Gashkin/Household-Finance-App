@@ -277,6 +277,8 @@ public class WorkspaceBackupService {
             jdbc.update("INSERT INTO ACCESS_AUDIT(ID,ACTOR_ID,TARGET_ID,ACTION,OUTCOME,RECORDED_AT) VALUES(?,'owner','owner','RESTORE_ACCESS','REVIEW_USERS',?)",UUID.randomUUID().toString(),java.sql.Timestamp.from(Instant.now()));
         }
         // Restoring a backup never authorizes fresh external mail or replays pending sends.
+        com.householdfinance.ledger.MoneyRiskInbox.validateRestored(jdbc, json);
+        jdbc.update("DELETE FROM LEDGER_REVIEW_RECORDS WHERE KIND='RISK_EMAIL'");
         jdbc.update("UPDATE REVIEW_EMAIL_PREFERENCES SET ENABLED=FALSE,VERIFIED=FALSE,ADDRESS='',CODE_HASH=NULL,CHALLENGE=NULL,CODE_EXPIRES=NULL");
         jdbc.update("UPDATE REVIEW_EMAIL_DELIVERIES SET STATE='SUPPRESSED' WHERE STATE IN ('READY','RETRY')");
         return counts();

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -26,6 +27,7 @@ import static com.householdfinance.contracts.ContractReview.*;
 
 @Service
 class ReviewEmails {
+  record VerificationStarted(String user) {}
   record Preferences(String address, boolean verified, boolean enabled, String challenge,
       String codeHash, Instant codeExpires, Instant requestedAt, int attempts) {}
   record Status(boolean configured, String address, boolean verified, boolean enabled,
@@ -37,15 +39,22 @@ class ReviewEmails {
   private final ContractStore store;
   private final ContractAlerts alerts;
   private final ReviewEmailTransport mail;
+  private final ApplicationEventPublisher events;
   private final TransactionTemplate tx;
   private final Clock clock;
   private final SecureRandom random = new SecureRandom();
 
   ReviewEmails(JdbcTemplate jdbc, ContractStore store, ContractAlerts alerts, ReviewEmailTransport mail,
-      PlatformTransactionManager manager, ObjectProvider<Clock> clock) {
+      PlatformTransactionManager manager, ObjectProvider<Clock> clock, ApplicationEventPublisher events) {
     this.jdbc = jdbc; this.store = store; this.alerts = alerts; this.mail = mail;
+    this.events = events;
     this.tx = new TransactionTemplate(manager);
     this.clock = clock.getIfAvailable(Clock::systemUTC);
+  }
+
+  String verifiedAddress(String user) {
+    var p = preferences(user);
+    return p != null && p.verified() ? p.address() : "";
   }
 
   Status status() {
@@ -73,6 +82,7 @@ class ReviewEmails {
       jdbc.update("MERGE INTO REVIEW_EMAIL_PREFERENCES KEY(USER_ID) VALUES(?,?,FALSE,FALSE,?,?,?,?,0)",
           user, address, challenge, hash(challenge + ":" + code), timestamp(clock.instant().plusSeconds(600)), timestamp(clock.instant()));
       suppress(user);
+      events.publishEvent(new VerificationStarted(user));
     });
     if (mail.verification(address, code, "review-verify/" + challenge) != ReviewEmailTransport.Result.ACCEPTED)
       throw new IllegalArgumentException("Verification delivery could not be confirmed. Check the address and mail configuration; try again after 10 minutes.");
@@ -149,12 +159,13 @@ class ReviewEmails {
     var reserved = tx.execute(ignored -> {
       var d = delivery(id);
       if (d == null || !List.of("READY", "RETRY").contains(d.state()) || d.next().isAfter(clock.instant())) return false;
-      if (d.first() != null && (!d.first().plus(Duration.ofHours(12)).isAfter(clock.instant()) || d.first().isAfter(clock.instant()))) {
+      var now = clock.instant();
+      if (d.first() != null && ReviewEmailTransport.expired(d.first(), now)) {
         state(id, "UNKNOWN"); return false;
       }
-      if (d.attempts() >= 8) { state(id, "UNKNOWN"); return false; }
+      if (d.attempts() >= ReviewEmailTransport.MAX_ATTEMPTS) { state(id, "UNKNOWN"); return false; }
       jdbc.update("UPDATE REVIEW_EMAIL_DELIVERIES SET FIRST_ATTEMPT=COALESCE(FIRST_ATTEMPT,?),ATTEMPTS=ATTEMPTS+1,NEXT_ATTEMPT=? WHERE ID=?",
-          timestamp(clock.instant()), timestamp(clock.instant().plusSeconds(Math.min(3600, 60L << d.attempts()))), id);
+          timestamp(now), timestamp(ReviewEmailTransport.retryAt(now, d.attempts())), id);
       return true;
     });
     if (!Boolean.TRUE.equals(reserved)) return;
@@ -163,8 +174,7 @@ class ReviewEmails {
       var p = preferences(d.user());
       if (!List.of("READY", "RETRY").contains(d.state())) return;
       // The machine may have slept after reservation. Recheck the window at the IO boundary too.
-      if (d.first() == null || !d.first().plus(Duration.ofHours(12)).isAfter(clock.instant())
-          || d.first().isAfter(clock.instant())) { state(id, "UNKNOWN"); return; }
+      if (d.first() == null || ReviewEmailTransport.expired(d.first(), clock.instant())) { state(id, "UNKNOWN"); return; }
       if (p == null || !p.enabled() || !p.verified() || !p.address().equals(d.address())
           || !eligible(d.user(), d.contract(), d.term(), d.timing())) {
         state(id, "SUPPRESSED"); return;

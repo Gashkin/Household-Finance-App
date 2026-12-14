@@ -976,3 +976,52 @@ body {
 .wealth-periods dd { margin-inline-start: 0; }
 .wealth-periods meter { width: 100%; }
 .wealth-workspace fieldset { min-width: 0; }
+
+/* Money risks */
+.risk-workspace { line-height: 1.45; }
+.risk-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.risk-workspace h2, .risk-warning :is(p,h3,dl,dd) { margin: 0; }
+.risk-workspace [role="status"], .risk-workspace [role="alert"] { margin-block: .8rem; }
+.risk-workspace [role="status"] { color: #195241; }
+.risk-meta { color: #475569; font-size: .93rem; margin-block: .35rem 1.1rem; }
+.risk-workspace .risk-incomplete { color: #663908; background: #fff4d8; border-inline-start: .25rem solid #b0690f; }
+.risk-incomplete p { margin: .3rem 0; }
+.risk-layout { display: grid; gap: 1.25rem; grid-template-columns: minmax(0, 1fr) 18rem; min-width: 0; padding: 0; margin: 0; border: 0; }
+.risk-layout aside { grid-column: 2; grid-row: 1; }
+.risk-results { grid-column: 1; grid-row: 1; }
+.risk-layout :is(input, label, button, form, div) { min-width: 0; max-width: 100%; }
+.risk-layout button { overflow-wrap: anywhere; }
+.risk-layout button:hover:enabled { border-color: #1e3a5f; }
+.risk-layout button[aria-pressed="true"] { background: #1e3a5f; color: white; border-color: #1e3a5f; }
+.risk-layout label { display: grid; gap: .3rem; }
+.risk-layout summary { min-height: 44px; padding-block: .6rem; font-weight: 600; cursor: pointer; color: #1e3a5f; }
+.risk-layout a { color: #184d87; text-underline-offset: .18rem; }
+.risk-option { border-top: 1px solid #d6e0ea; padding-inline: .6rem; }
+.risk-option[open] { background: #f8fafc; padding-bottom: .85rem; }
+.risk-option p { margin: .25rem 0 .8rem; font-size: .94rem; }
+.risk-option input { width: 100%; margin-bottom: .75rem; }
+.risk-warning { border-inline-start: .25rem solid #b0690f; }
+.risk-warning[data-kind="CASH"], .risk-warning[data-kind="CARD"] { border-inline-start-color: #ae3046; }
+.risk-warning h3 { margin-block: .15rem; }
+.risk-amounts { display: flex; gap: 1rem; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.risk-amounts dt { color: #475569; font-size: .9rem; }
+.risk-amounts dd { font-size: 1.15rem; font-weight: 700; }
+.risk-warning ul { padding-inline-start: 1.25rem; margin-top: 0; }
+.risk-warning li + li { margin-top: .3rem; }
+.risk-actions { padding-top: .6rem; border-top: 1px solid #e2e8f0; }
+.risk-actions form { flex-basis: 100%; align-items: end; }
+.risk-actions a { display: inline-flex; align-items: center; min-height: 44px; margin-inline-end: .4rem; }
+.risk-events { padding: 0; }
+.risk-events li { border-block-start: 1px solid #e2e8f0; padding-block: .8rem; }
+@media (max-width: 900px) {
+  .risk-layout { display: block; }
+  .risk-layout aside { margin-bottom: .8rem; }
+  .risk-layout aside:not(:has([open])) { display: flex; }
+  .risk-option { flex: 1; padding-inline: .35rem; }
+  .risk-option summary { font-size: .93rem; }
+}
+@media (max-width: 540px) {
+  .risk-layout button { flex: auto; }
+  .risk-warning { padding: .8rem; }
+  .risk-actions > div, .risk-actions label { width: 100%; }
+}
