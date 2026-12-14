@@ -114,6 +114,28 @@ public class LedgerController {
     return service.create(body(r, LedgerService.AccountInput.class));
   }
 
+  @PutMapping("/accounts/{id}/name")
+  public Object rename(@PathVariable("id") String id, HttpServletRequest r) throws IOException {
+    return service.rename(id, body(r, LedgerService.Rename.class));
+  }
+
+  @GetMapping("/accounts/{id}/imports")
+  public Object imports(@PathVariable("id") String id) {
+    return service.imports(id);
+  }
+
+  @PostMapping("/accounts/{id}/imports/{key}/original")
+  public Object original(@PathVariable("id") String id, @PathVariable("key") String key, HttpServletRequest r)
+      throws IOException {
+    return service.original(id, key, body(r, ImportJournal.Action.class));
+  }
+
+  @PostMapping("/accounts/{id}/imports/{key}/undo")
+  public Object undo(@PathVariable("id") String id, @PathVariable("key") String key, HttpServletRequest r)
+      throws IOException {
+    return service.undo(id, key, body(r, LedgerService.Undo.class));
+  }
+
   @PutMapping("/accounts/{id}/opening")
   public LedgerService.AccountView correctOpening(
       @PathVariable("id") String id, HttpServletRequest r) throws IOException {

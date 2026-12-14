@@ -1,0 +1,83 @@
+{
+  "work_id": "GBD-28",
+  "page_id": "41ad3419-fef0-816c-b615-d94bef0068bf",
+  "branch": "story/28-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/LedgerCsv.java",
+      "contains": [
+        "AIB_CURRENT",
+        "SourceRow"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/LedgerService.java",
+      "contains": [
+        "confirmMapping",
+        "undo(String id",
+        "RENAME"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/ledger/ImportJournal.java",
+      "contains": [
+        "IMPORT_BATCH",
+        "validateRestored",
+        "ORIGINAL_DELETED"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/service/LedgerWorkbook.java",
+      "contains": [
+        "class LedgerWorkbook",
+        "WorkbookSafety.open"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/workspace/WorkspaceBackupService.java",
+      "contains": [
+        "imports.preparingBackup()"
+      ]
+    },
+    {
+      "path": "frontend/src/components/MoneyPositionWorkspace.tsx",
+      "contains": [
+        "Preview workbook",
+        "Keep an encrypted copy"
+      ]
+    },
+    {
+      "path": "frontend/src/components/ImportHistory.tsx",
+      "contains": [
+        "Undo workbook load",
+        "Download decrypted original"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/ledger/SourceMigrationTest.java",
+      "contains": [
+        "sheetScopedPartialRemapUndoAndExplicitReload",
+        "distinctFileLookalikesRequireExplicitChoice"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/workspace/ImportRecoveryTest.java",
+      "contains": [
+        "reconciledMigrationSurvivesRestartEncryptedRecoveryAndDeletion"
+      ]
+    },
+    {
+      "path": "frontend/e2e/source-migration.spec.ts",
+      "contains": [
+        "partial replay"
+      ]
+    },
+    {
+      "path": "product/stories/ledger-source-migration.md",
+      "contains": [
+        "GBD-28",
+        "Retention and recovery"
+      ]
+    }
+  ]
+}

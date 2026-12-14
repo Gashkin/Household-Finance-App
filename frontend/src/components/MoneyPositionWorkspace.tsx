@@ -1,3 +1,4 @@
+import ImportHistory from "./ImportHistory";
 import BankSandboxPanel from "./BankSandboxPanel";
 import { useIdentity } from '../api/access';
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -14,6 +15,7 @@ import {
 import { money } from "../domain/money";
 import { todayInDublin } from "../domain/dates";
 
+const initialMapping = {version:1, sheet:1, header:1, reference:1, date:2, description:3, amount:4};
 const header = "reference,date,description,amount,status,kind\n";
 function newRow(date: string): ActivityRow {
   return {
@@ -79,6 +81,13 @@ export default function MoneyPositionWorkspace({
   const [openingEditDate, setOpeningEditDate] = useState(todayInDublin()),
     [openingEditAmount, setOpeningEditAmount] = useState("0.00"),
     [openingEditSource, setOpeningEditSource] = useState("");
+  const [filename, setFilename] = useState<string|null>(null);
+  const [workbook, setWorkbook] = useState<string|null>(null);
+  const [mapping, setMapping] = useState(initialMapping);
+  const [retain, setRetain] = useState(false);
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [csv, setCsv] = useState(header),
     [source, setSource] = useState(""),
     [preview, setPreview] = useState<Preview | null>(null);
@@ -88,14 +97,7 @@ export default function MoneyPositionWorkspace({
     amount: string;
     source: string;
   } | null>(null);
-  const [proposals, setProposals] = useState<
-      {
-        include: boolean;
-        row: ActivityRow;
-        disposition: string;
-        possibleOverlap: boolean;
-      }[]
-    >([]),
+  const [proposals, setProposals] = useState<(Preview["proposals"][number] & {include: boolean})[]>([]),
     [reviewed, setReviewed] = useState(false);
   const [row, setRow] = useState<ActivityRow>(() => newRow(todayInDublin())),
     [editId, setEditId] = useState(""),
@@ -158,8 +160,7 @@ export default function MoneyPositionWorkspace({
   useEffect(() => {
     setActivity([]);
     setHistory([]);
-    setPreview(null);
-    setProposals([]);
+    clearSource();
     setReconciliation(null);
     setStatement("");
     setStatementSource("");
@@ -273,11 +274,29 @@ export default function MoneyPositionWorkspace({
       );
     });
   }
+  function resetImport() {
+    setPreview(null);
+    setProposals([]);
+    setReviewed(false);
+    setConfirmed(false);
+    setRetain(false);
+    setPassword("");
+    setRepeat("");
+    setAibBalance(null);
+  }
+  function clearSource() {
+    resetImport();
+    setCsv(header);
+    setWorkbook(null);
+    setFilename(null);
+    setSource("");
+  }
   async function previewCsv() {
+    resetImport();
     await run(async () => {
       const p = await ledger<Preview>("/accounts/" + selected + "/preview", {
-        csv,
-        source,
+        csv: workbook ? null : csv,
+        source, filename, workbook, mapping: workbook ? mapping : null,
       });
       setPreview(p);
       setAibBalance(
@@ -288,8 +307,7 @@ export default function MoneyPositionWorkspace({
       setProposals(
         p.proposals.map((x) => ({
           ...x,
-          include:
-            x.disposition !== "DUPLICATE" && x.disposition !== "CONFLICT",
+          include: x.disposition === "NEW" && !x.possibleOverlap,
         })),
       );
       setReviewed(false);
@@ -306,10 +324,15 @@ export default function MoneyPositionWorkspace({
         revision: preview.revision,
         rows: proposals.filter((p) => p.include).map((p) => p.row),
         acknowledgedOverlap: reviewed,
+        separateReferences: proposals.filter(p => p.include && p.possibleOverlap).map(p => p.row.reference),
+        confirmMapping: confirmed,
+        retainPassword: retain ? password : null,
       });
-      setPreview(null);
-      setProposals([]);
-      setReviewed(false);
+      const balance = aibBalance;
+      const label = source;
+      clearSource();
+      setSource(label);
+      setAibBalance(balance);
       await refresh();
       setMessage(
         `Saved ${result.added} new activities; ${result.duplicates} duplicates skipped; ${result.settled} pending entries replaced by booked facts.`,
@@ -390,12 +413,13 @@ export default function MoneyPositionWorkspace({
           openingDate={account?.openingDate}
           onBusy={setBusy}
           onPreview={(value) => {
+            clearSource();
             setPreview(value.preview);
             setProposals(
               (value.preview?.proposals ?? []).map((p) => ({
                 ...p,
                 include:
-                  p.disposition !== "DUPLICATE" && p.disposition !== "CONFLICT",
+                  p.disposition === "NEW" || p.disposition === "SETTLE_PENDING",
               })),
             );
             setReviewed(false);
@@ -564,6 +588,8 @@ export default function MoneyPositionWorkspace({
                       </p>
                     </section>
                     {!account.owned&&<p>This shared account is read-only. Its owner reviews activity and reconciliation.</p>}
+                    {account.owned && identity?.canEdit && <ImportHistory key={account.id} account={account} run={run}
+                      refresh={async () => {resetImport(); await refresh();}} notify={setMessage}/>}
                     {account.owned && account.entries === 0 && !account.reconciledDate && (
                       <details className="ledger-card">
                         <summary>Correct opening balance and date</summary>
@@ -605,67 +631,95 @@ export default function MoneyPositionWorkspace({
                     <details id="ledger-import-review" className="ledger-card">
                       <summary>Preview and review CSV activity</summary>
                       <p>
-                        Upload the standard AIB current-account or credit-card CSV, or use the app's interchange format:{" "}
-                        <code>
-                          reference,date,description,amount,status,kind
-                        </code>
-                        . ISO dates; signed EUR amounts; BOOKED/PENDING;
-                        ACTIVITY/TRANSFER. Stable references prevent re-import
-                        duplication. No column conversion is needed for supported AIB exports.
+                        Import to <strong>{account.name}</strong> in EUR. Preview up to 500 rows.
+                        Use an AIB statement, the six-column activity format below, or copy four columns with
+                        the header <code>reference,date,description,amount</code> as CSV or tab-separated text.
+                        Four-column rows are booked activity. Use ISO dates and signed EUR.
                       </p>
+                      <p><code>reference,date,description,amount,status,kind</code> · BOOKED or PENDING · ACTIVITY or TRANSFER</p>
                       <label>
-                        CSV file
-                        <input
-                          type="file"
-                          accept=".csv,text/csv"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f)
-                              void run(async () => {
-                                if (f.size > 300_000)
-                                  throw Error("CSV file is too large");
-                                const text = new TextDecoder("utf-8", {
-                                  fatal: true,
-                                }).decode(await f.arrayBuffer());
-                                setCsv(text);
-                                setSource(f.name.slice(0, 200));
-                                setPreview(null);
-                                setAibBalance(null);
-                              });
-                          }}
-                        />
+                        CSV file or XLSX workbook
+                        <input key={selected} type="file" accept=".csv,.xlsx" onChange={e => {
+                          const file = e.target.files?.[0];
+                          resetImport();
+                          setFilename(null);
+                          setWorkbook(null);
+                          setCsv("");
+                          setSource("");
+                          e.target.value = "";
+                          if (file) void run(async () => {
+                            const xlsx = file.name.toLowerCase().endsWith(".xlsx");
+                            if (!xlsx && !file.name.toLowerCase().endsWith(".csv")) throw Error("Select an XLSX workbook or a UTF-8 CSV.");
+                            if (file.size > (xlsx ? 524288 : 300000)) throw Error("Use at most 512 KiB for XLSX or 300,000 bytes for CSV.");
+                            const bytes = await file.arrayBuffer();
+                            if (xlsx) {
+                              let binary = "";
+                              for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
+                              setWorkbook(btoa(binary));
+                              setMapping(initialMapping);
+                            } else {
+                              const text = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true}).decode(bytes);
+                              if (text.length > 100000) throw Error("Split CSV into files of 100,000 characters or fewer.");
+                              setCsv(text);
+                            }
+                            setFilename(file.name);
+                          });
+                        }}/>
                       </label>
-                      <label htmlFor="ledger-csv">Activity CSV</label>
-                      <textarea
-                        id="ledger-csv"
-                        rows={7}
-                        value={csv}
-                        onChange={(e) => {
+                      {filename && <p>Private filename · {filename} <button type="button" onClick={clearSource}>Clear file</button></p>}
+                      {workbook ? <>
+                        <p>Workbook mapping v1 · Count sheets, rows and columns from 1. Use four distinct columns with text headings and literal values.
+                          The installed Windows app requires a CSV export.</p>
+                        <div className="ledger-form">
+                          {(["sheet","header","reference","date","description","amount"] as const).map(field =>
+                            <label key={field}>{field === "sheet" ? "Sheet number" : field === "header" ? "Header row" : "Column for " + field}
+                              <input type="number" min={1} value={mapping[field] || ""} onChange={e => {
+                                resetImport();
+                                setMapping({...mapping, [field]: Number(e.target.value)});
+                              }}/>
+                            </label>)}
+                        </div>
+                      </> : <>
+                        <label htmlFor="ledger-csv">Activity CSV</label>
+                        <textarea id="ledger-csv" rows={6} value={csv} onChange={e => {
+                          resetImport();
+                          setFilename(null);
                           setCsv(e.target.value);
-                          setPreview(null);
-                          setAibBalance(null);
-                        }}
-                        maxLength={100000}
-                      />
+                        }}/>
+                        <small>Up to 100,000 characters. Editing file text creates a pasted source.</small>
+                      </>}
                       <label>
                         CSV source reference
-                        <input
-                          value={source}
-                          onChange={(e) => {
-                            setSource(e.target.value);
-                            setPreview(null);
-                            setAibBalance(null);
-                          }}
-                          maxLength={200}
-                        />
+                        <input value={source} maxLength={200} placeholder="Statement period or source label" onChange={e => {
+                          resetImport();
+                          setSource(e.target.value);
+                        }}/>
                       </label>
-                      <button type="button" onClick={previewCsv}>
-                        Preview CSV
-                      </button>
+                      <p>Shared readers see this label. Omit account numbers and private filenames.</p>
+                      <button type="button" onClick={previewCsv}>{workbook ? "Preview workbook" : "Preview CSV"}</button>
                       {preview && (
                         <section aria-label="Review imported activity">
                           <h4>Review imported activity</h4>
-                          <p>Detected {preview.format === "AIB" ? "standard AIB statement" : "app interchange"} format.</p>
+                          <p>{preview.profile} · {account.name} · EUR assumed</p>
+                          {preview.layout && <p>Sheet {mapping.sheet} · {preview.layout.name}. Mapped reference, date, description and amount from
+                            {" "}{preview.layout.headers.join(" · ")}. Verify these headings before loading. Correct values in the sheet and preview again.</p>}
+                          {preview.maskedAccount && <label className="ledger-check">
+                            <input type="checkbox" checked={confirmed} onChange={e => {setConfirmed(e.target.checked);setReviewed(false);}}/>
+                            I confirm posted account {preview.maskedAccount} belongs to {account.name}. This mapping will be remembered.
+                          </label>}
+                          {preview.digest && <>
+                            <div className="ledger-totals" aria-label="Source totals before edits">
+                              <div>Valid rows<strong>{proposals.length}</strong></div>
+                              <div>Source net, incl. pending and repeats<strong>{money(preview.totalMinor)}</strong></div>
+                              <div>Invalid rows<strong>{preview.issues.length}</strong></div>
+                              <div>Selected<strong>{proposals.filter(p => p.include).length}</strong></div>
+                            </div>
+                            {preview.seenBefore && <p>Exact source seen before. Previously loaded rows are excluded.</p>}
+                            {preview.issues.length > 0 && <div className="ledger-warnings">
+                              <strong>These rows will be skipped. Fix them at source and preview again.</strong>
+                              <ul>{preview.issues.map(i => <li key={i.line}>Row {i.line} · {i.problem}</li>)}</ul>
+                            </div>}
+                          </>}
                           {preview.statementDate && preview.statementBalanceEuro && (
                             <p>
                               Latest balance in file: {money(Math.round(Number(preview.statementBalanceEuro) * 100))} on {preview.statementDate}. After importing, use this figure in the statement check if it is the statement closing balance.
@@ -673,7 +727,7 @@ export default function MoneyPositionWorkspace({
                           )}
                           {preview.statementBalanceAmbiguous && (
                             <p>
-                              The export has multiple rows on its latest balance date, so I cannot identify the closing balance safely. Enter the statement closing balance yourself for reconciliation.
+                              The export has multiple rows on its latest balance date, a missing balance or invalid rows. Enter the statement closing balance yourself for reconciliation.
                             </p>
                           )}
                           <p>
@@ -685,15 +739,22 @@ export default function MoneyPositionWorkspace({
                           {proposals.map((p, index) => (
                             <fieldset
                               key={p.row.reference}
+                              disabled={!["NEW","SETTLE_PENDING"].includes(p.disposition)}
                               className="ledger-proposal"
                             >
                               <legend>
-                                Row {index + 1}:{" "}
+                                Row {p.line ?? index + 1} ·{" "}
                                 {p.disposition.replace("_", " ")}
                                 {p.possibleOverlap
-                                  ? " · Possible same-date/amount overlap"
+                                  ? " · Check for a possible overlap"
                                   : ""}
                               </legend>
+                              {p.originalDate && <p className="source-text">Source {p.originalDate} · {p.originalDescription}
+                                {" "}· €{preview.proposals[index].row.amountEuro}{p.balance && " · Balance €" + p.balance}</p>}
+                              {p.matches?.map(m => <p key={m.reference} className="ledger-warnings">
+                                Existing {m.reference} · {m.date} · {m.description} · €{m.amountEuro} · {m.status}
+                              </p>)}
+                              {p.disposition === "PROTECTED" && <p>Reopen reconciliation with a reason before importing this date.</p>}
                               <label>
                                 <input
                                   type="checkbox"
@@ -710,7 +771,8 @@ export default function MoneyPositionWorkspace({
                                     setReviewed(false);
                                   }}
                                 />
-                                Include this row
+                                {p.disposition === "SETTLE_PENDING" ? "Confirm replacement of the pending activity"
+                                  : p.possibleOverlap ? "Include as a separate payment" : "Include this row"}
                               </label>
                               <span>Reference: {p.row.reference}</span>
                               {(
@@ -728,6 +790,7 @@ export default function MoneyPositionWorkspace({
                                     : field}
                                   <input
                                     aria-label={`Import row ${index + 1} ${field}`}
+                                    readOnly={preview.format === "XLSX"}
                                     value={p.row[field]}
                                     onChange={(e) => {
                                       setProposals((old) =>
@@ -750,6 +813,23 @@ export default function MoneyPositionWorkspace({
                               ))}
                             </fieldset>
                           ))}
+                          {preview.canRetain && <>
+                            <label className="ledger-check">
+                              <input type="checkbox" checked={retain} onChange={e => {
+                                setRetain(e.target.checked);setPassword("");setRepeat("");setReviewed(false);
+                              }}/>
+                              Keep an encrypted copy of the complete original for 30 days
+                            </label>
+                            {retain && <div className="ledger-warnings">
+                              <p>This includes skipped rows and every workbook sheet. Encrypted backups include the copy.
+                                Store a separate passphrase safely. It cannot be recovered. You can pin or delete the original in import history.</p>
+                              <label>Separate passphrase (16–256 characters)<input type="password" autoComplete="new-password"
+                                maxLength={256} value={password} onChange={e => {setPassword(e.target.value); setReviewed(false);}}/></label>
+                              <label>Repeat passphrase<input type="password" autoComplete="new-password"
+                                maxLength={256} value={repeat} onChange={e => {setRepeat(e.target.value); setReviewed(false);}}/></label>
+                              {repeat && password !== repeat && <p>Passphrases must match.</p>}
+                            </div>}
+                          </>}
                           <label className="ledger-check">
                             <input
                               type="checkbox"
@@ -763,6 +843,8 @@ export default function MoneyPositionWorkspace({
                             type="button"
                             disabled={
                               !reviewed || !proposals.some((p) => p.include)
+                              || (!!preview.maskedAccount && !confirmed)
+                              || (retain && (password.length < 16 || password !== repeat))
                             }
                             onClick={approve}
                           >
@@ -986,7 +1068,7 @@ export default function MoneyPositionWorkspace({
                       </label>
                       {aibBalance?.accountId === selected && (
                         <p>
-                          AIB export balance: {money(Math.round(Number(aibBalance.amount) * 100))} on {aibBalance.date}. The source file is {aibBalance.source}.
+                          AIB export balance: {money(Math.round(Number(aibBalance.amount) * 100))} on {aibBalance.date}. Source label · {aibBalance.source}.
                           <button type="button" onClick={() => { setAsOf(aibBalance.date); setStatement(aibBalance.amount); setStatementSource(aibBalance.source); setReconciliation(null); setAdjust(false); }}>
                             Use AIB balance for this check
                           </button>

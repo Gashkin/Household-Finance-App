@@ -4,6 +4,7 @@ import com.householdfinance.access.AccessContext;
 
 import com.fasterxml.jackson.databind.*;
 import com.householdfinance.service.CashPositionService;
+import com.householdfinance.service.LedgerWorkbook;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
@@ -31,9 +32,12 @@ public class LedgerService {
       String status,
       String kind) {}
 
-  public record PreviewInput(String csv, String source) {}
+  public record PreviewInput(String csv, String source, String filename, String workbook, LedgerWorkbook.Mapping mapping) {
+    public PreviewInput(String csv, String source) { this(csv, source, null, null, null); }
+  }
 
-  public record Proposal(Row row, String disposition, boolean possibleOverlap) {}
+  public record Proposal(Row row, String disposition, boolean possibleOverlap, int line,
+                         String originalDate, String originalDescription, String balance, List<Row> matches) {}
 
   public record Preview(
       String id,
@@ -43,9 +47,15 @@ public class LedgerService {
       LocalDate statementDate,
       String statementBalanceEuro,
       boolean statementBalanceAmbiguous,
-      String format) {}
+      String format, String profile, String digest, String maskedAccount, LedgerWorkbook.Layout layout,
+      List<LedgerCsv.Issue> issues, long totalMinor, boolean seenBefore, boolean canRetain) {}
 
-  public record Approval(Long revision, List<Row> rows, Boolean acknowledgedOverlap) {}
+  public record Approval(Long revision, List<Row> rows, Boolean acknowledgedOverlap,
+                         List<String> separateReferences, String retainPassword, Boolean confirmMapping) {
+    public Approval(Long revision, List<Row> rows, Boolean acknowledgedOverlap) {
+      this(revision,rows,acknowledgedOverlap,List.of(),null,false);
+    }
+  }
 
   public record Imported(int added, int duplicates, int settled, long revision) {}
 
@@ -110,7 +120,11 @@ public class LedgerService {
     String account, source;
     long revision;
     Instant expires;
-    List<Row> rows;
+    final Map<String, LedgerCsv.SourceRow> rows = new LinkedHashMap<>();
+    final Set<String> blocked = new HashSet<>(), duplicates = new HashSet<>(), overlaps = new HashSet<>();
+    ImportJournal.Source origin;
+    boolean provider;
+    byte[] bytes;
     String approvalHash;
     Imported result;
   }
@@ -122,6 +136,8 @@ public class LedgerService {
   private final ObjectMapper json;
   @org.springframework.beans.factory.annotation.Autowired private LedgerReviewRepository reviewRecords;
   @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
+  @org.springframework.beans.factory.annotation.Autowired private ImportJournal journal;
+  @org.springframework.beans.factory.annotation.Autowired private LedgerWorkbook workbooks;
   private final Map<String, Draft> drafts = new HashMap<>();
   @org.springframework.beans.factory.annotation.Autowired(required=false) private com.householdfinance.access.AccessService identityAccess;
 
@@ -370,7 +386,7 @@ public class LedgerService {
     var history = audits.findByAccountIdOrderByRecordedAtDesc(id);
     check(
         !history.isEmpty()
-            && history.stream().allMatch(e -> Set.of("OPEN", "OPENING_CORRECTION").contains(e.action)),
+            && history.stream().allMatch(e -> Set.of("OPEN", "OPENING_CORRECTION", "RENAME").contains(e.action)),
         "Accounts with other audit history cannot be removed");
 
     String name = a.name;
@@ -402,7 +418,7 @@ public class LedgerService {
   @Transactional
   public synchronized Preview sandboxPreview(String id, String identity, PreviewInput input) {
     bindSandboxIdentity(id, identity);
-    return preview(id, input);
+    return prepare(id, input, true);
   }
 
   private Row row(LedgerEntry e) {
@@ -445,72 +461,129 @@ public class LedgerService {
   }
 
   private void purge() {
-    drafts.values().removeIf(d -> !d.expires.isAfter(Instant.now()));
+    var now = journal.now();
+    drafts.values().removeIf(d -> {
+      if (d.expires.isAfter(now)) return false;
+      Arrays.fill(d.bytes, (byte)0);
+      return true;
+    });
+  }
+
+  private LedgerAccount importAccount(String id) {
+    AccessContext.requireEdit();
+    var a = account(id);
+    check(AccessContext.owns(a.ownerId), "Only the account owner can review imports");
+    return a;
   }
 
   @Transactional(readOnly = true)
   public synchronized Preview preview(String id, PreviewInput input) {
-    AccessContext.requireEdit();
+    return prepare(id, input, false);
+  }
+
+  private Preview prepare(String id, PreviewInput input, boolean provider) {
+    var a = importAccount(id);
     check(input != null, "Import required");
-    var a = account(id);
     String source = text(input.source(), 200, "Import source");
-    var parsed = LedgerCsv.parseStatement(input.csv());
-    List<Row> rows = new ArrayList<>();
-    Set<String> refs = new HashSet<>();
-    int number = 1;
-    for (var cells : parsed.rows()) {
-      number++;
-      Row r;
-      try {
-        r =
-            normalize(
-                new Row(
-                    cells.get(0),
-                    LocalDate.parse(cells.get(1)),
-                    cells.get(2),
-                    cells.get(3),
-                    cells.get(4),
-                    cells.get(5)),
-                a);
-      } catch (Exception e) {
-        throw new IllegalArgumentException(
-            "CSV row " + number + ": check date, amount, reference, description, status and kind");
-      }
-      check(refs.add(r.reference()), "CSV references must be unique within this account import");
-      rows.add(r);
+    boolean workbook = input.mapping() != null;
+    String filename = input.filename();
+    if (filename != null) {
+      filename = text(filename, 200, "Filename");
+      check(!filename.matches("(?s).*[\\\\/\\p{Cntrl}].*") && filename.toLowerCase(Locale.ROOT)
+          .endsWith(workbook ? ".xlsx" : ".csv"), "Use a simple CSV or XLSX filename");
     }
-    var existing = entries.findByAccountIdOrderByDateAscReferenceAsc(id);
     purge();
-    check(drafts.size() < 32, "Too many active previews; wait ten minutes for expiry");
+    check(drafts.size() < 32, "Too many active previews. Wait ten minutes for expiry");
     var d = new Draft();
+    LedgerCsv.ParsedStatement parsed;
+    LedgerWorkbook.Layout layout = null;
+    if (workbook) {
+      check(input.csv() == null && filename != null, "Choose one XLSX file");
+      d.bytes = workbooks.decode(input.workbook());
+      var result = workbooks.parse(d.bytes, input.mapping());
+      parsed = result.statement();
+      layout = result.layout();
+    } else {
+      check(input.workbook() == null, "Choose a versioned workbook mapping");
+      parsed = LedgerCsv.parseStatement(input.csv());
+      d.bytes = input.csv().getBytes(StandardCharsets.UTF_8);
+    }
+    d.provider = provider;
     d.account = id;
     d.source = source;
     d.revision = a.revision;
-    d.expires = Instant.now().plusSeconds(600);
-    d.rows = List.copyOf(rows);
+    d.expires = journal.now().plus(ImportJournal.WINDOW);
+    d.origin = new ImportJournal.Source(filename, parsed.profile(), parsed.digest(),
+        parsed.accountHash(), input.mapping(), layout);
+    journal.checkMapping(id, d.origin);
+    var importedLines = new HashSet<Integer>();
+    for (var batch : journal.list(id)) {
+      var prior = batch.receipt().source();
+      if (!batch.reversed() && prior.digest().equals(parsed.digest()) && prior.sheet() == d.origin.sheet())
+        batch.receipt().rows().forEach(r -> importedLines.add(r.line()));
+    }
+    var issues = new ArrayList<>(parsed.issues());
+    var counts = new HashMap<String,Integer>();
+    for (var record : parsed.records()) counts.merge(record.row().reference().strip(), 1, Integer::sum);
+    for (var record : parsed.records()) {
+      try {
+        var row = normalize(record.row(), a);
+        check(counts.get(row.reference()) == 1, "Repeated reference in this source. Give distinct entries unique references.");
+        check(record.originalDate().length() <= 80 && record.originalDescription().length() <= 500,
+            "Source date or description is too long");
+        d.rows.put(row.reference(), new LedgerCsv.SourceRow(record.line(), record.originalDate(),
+            record.originalDescription(), record.balance(), row));
+      } catch (IllegalArgumentException ex) {
+        issues.add(new LedgerCsv.Issue(record.line(), ex.getMessage()));
+      }
+    }
+    if (d.rows.isEmpty())
+      throw new IllegalArgumentException(issues.isEmpty() ? "No transaction rows in this selection"
+          : "No valid activity. Row " + issues.getFirst().line() + " — " + issues.getFirst().problem());
+    check(!provider || issues.isEmpty(), "Bank feed validation failed. No activity imported.");
+    var existing = entries.findByAccountIdOrderByDateAscReferenceAsc(id);
+    var byReference = new HashMap<String, LedgerEntry>();
+    var byDate = new HashMap<LocalDate,List<LedgerEntry>>();
+    for (var e : existing) {
+      byReference.put(e.reference, e);
+      if (!e.status.equals("VOID")) byDate.computeIfAbsent(e.date, k -> new ArrayList<>()).add(e);
+    }
+    var proposals = new ArrayList<Proposal>();
+    long total = 0;
+    for (var record : d.rows.values()) {
+      Row r = record.row();
+      long amount = money(r.amountEuro());
+      var old = byReference.get(r.reference());
+      String type = disposition(r, old);
+      if (importedLines.contains(record.line())) type = "DUPLICATE";
+      else if (workbook && old != null && !type.equals("DUPLICATE")) type = "CONFLICT";
+      else if (!type.equals("DUPLICATE") && !type.equals("CONFLICT") && a.reconciledDate != null
+          && (!r.date().isAfter(a.reconciledDate) || old != null && !old.date.isAfter(a.reconciledDate)))
+        type = "PROTECTED";
+      var matches = byDate.getOrDefault(r.date(), List.of()).stream()
+          .filter(e -> !e.reference.equals(r.reference())
+              && (amount == e.amountMinor || e.description.equalsIgnoreCase(r.description())))
+          .limit(3).map(this::row).toList();
+      boolean similar = !matches.isEmpty() || d.rows.values().stream().map(LedgerCsv.SourceRow::row)
+          .anyMatch(other -> other != r && other.date().equals(r.date()) && other.amountEuro().equals(r.amountEuro()));
+      if (old != null) matches = List.of(row(old));
+      if ("CONFLICT".equals(type) || "PROTECTED".equals(type)) d.blocked.add(r.reference());
+      if ("DUPLICATE".equals(type)) d.duplicates.add(r.reference());
+      // Stable source references retain the existing explicit batch acknowledgement.
+      // An AIB occurrence is only a file position, so it needs a separate choice.
+      if (similar && parsed.format().equals("AIB")) d.overlaps.add(r.reference());
+      proposals.add(new Proposal(r, type, similar, record.line(), record.originalDate(),
+          record.originalDescription(), record.balance(), matches));
+      total = sum(total, amount);
+    }
     String key = UUID.randomUUID().toString();
     drafts.put(key, d);
-    return new Preview(
-        key,
-        a.revision,
-        d.expires,
-        rows.stream()
-            .map(
-                r ->
-                    new Proposal(
-                        r,
-                        disposition(
-                            r,
-                            existing.stream()
-                                .filter(e -> e.reference.equals(r.reference()))
-                                .findFirst()
-                                .orElse(null)),
-                        overlap(r, existing, rows)))
-            .toList(),
-        parsed.statementDate(),
-        parsed.statementBalanceEuro(),
-        parsed.statementBalanceAmbiguous(),
-        parsed.format());
+    return new Preview(key, a.revision, d.expires, proposals,
+        issues.isEmpty() ? parsed.statementDate() : null,
+        issues.isEmpty() ? parsed.statementBalanceEuro() : null,
+        parsed.statementBalanceAmbiguous() || !issues.isEmpty() && parsed.format().equals("AIB"),
+        parsed.format(), parsed.profile(), parsed.digest(), parsed.maskedAccount(), layout,
+        issues, total, !importedLines.isEmpty(), !provider);
   }
 
   private LedgerEntry put(LedgerAccount a, Row row, String source, LedgerEntry old) {
@@ -540,22 +613,28 @@ public class LedgerService {
     check(
         input != null && Boolean.TRUE.equals(input.acknowledgedOverlap()),
         "Review source facts and possible overlaps explicitly");
+    var a = importAccount(id);
+    if (d.origin.mapping() != null) workbooks.requireEnabled();
+    check(d.origin.accountHash() == null || Boolean.TRUE.equals(input.confirmMapping()),
+        "Confirm the masked posted account matches the destination");
+    check(!d.provider || input.retainPassword() == null, "Bank connections do not supply a source file");
     String fingerprint = hash(input);
     if (d.result != null) {
       check(
           fingerprint.equals(d.approvalHash),
           "This preview was already approved with different facts");
+      check(d.origin.mapping() == null || !journal.reversed(id, key), "Workbook load was undone. Preview again.");
       return d.result;
     }
-    var a = account(id);
     revision(a, input.revision());
+    journal.checkMapping(id, d.origin);
     check(a.revision == d.revision, "Preview is stale; preview again");
     check(
         input.rows() != null && !input.rows().isEmpty() && input.rows().size() <= 500,
         "Select 1–500 reviewed rows");
     Set<String> selected = new HashSet<>();
     int added = 0, duplicates = 0, settled = 0;
-    List<Row> reviewed = new ArrayList<>();
+    var accepted = new ArrayList<ImportJournal.Accepted>();
     check(
         entries.findByAccountIdOrderByDateAscReferenceAsc(id).size() + input.rows().size()
             <= 50_000,
@@ -564,11 +643,23 @@ public class LedgerService {
       Row r = normalize(value, a);
       check(
           selected.add(r.reference())
-              && d.rows.stream().anyMatch(original -> original.reference().equals(r.reference())),
+              && d.rows.containsKey(r.reference()),
           "Keep unique references from this preview");
-      reviewed.add(r);
+      var origin = d.rows.get(r.reference());
+      check(!d.blocked.contains(r.reference()), "Exclude conflicts and protected rows");
+      if (d.duplicates.contains(r.reference())) {
+        check(r.equals(origin.row()), "An imported source row cannot be changed here");
+        duplicates++;
+        continue;
+      }
+      check(!d.overlaps.contains(r.reference()) || input.separateReferences() != null
+              && input.separateReferences().contains(r.reference()),
+          "Confirm each possible overlap separately before including it");
       var old = entries.findByAccountIdAndReference(id, r.reference()).orElse(null);
       String type = disposition(r, old);
+      if (d.origin.mapping() != null) {
+        check(r.equals(origin.row()), "Correct worksheet facts in the source and preview again");
+      }
       check(
           !type.equals("CONFLICT"),
           "A booked reference has different facts; exclude it and use explicit correction");
@@ -578,10 +669,17 @@ public class LedgerService {
       }
       unprotected(a, r.date());
       if (old != null) unprotected(a, old.date);
-      if (type.equals("SETTLE_PENDING")) settled++;
+      if (type.equals("SETTLE_PENDING")) {
+        check(d.origin.mapping() == null && origin.row().status().equals("BOOKED")
+                && old.allocations.isEmpty() && old.linkedEntryId == null,
+            "Resolve pending activity separately before replacing these facts");
+        settled++;
+      }
       else added++;
       var before = old == null ? null : Map.of("row", row(old), "review", json.valueToTree(old));
       var saved = put(a, r, d.source, old);
+      accepted.add(new ImportJournal.Accepted(origin.line(), origin.originalDate(), origin.originalDescription(),
+          origin.balance(), origin.row(), saved.id, r));
       audit(id, old == null ? "IMPORT" : "SETTLE_PENDING", d.source,
           before, Map.of("row", r, "review", json.valueToTree(saved)));
     }
@@ -590,7 +688,12 @@ public class LedgerService {
       accounts.saveAndFlush(a);
       view(a, today());
     }
-    audit(id, "REVIEW_IMPORT", d.source, d.rows, reviewed);
+    if (!accepted.isEmpty()) {
+      var now = journal.now();
+      journal.save(new ImportJournal.Receipt(key, id, d.source, d.origin, now, a.revision, accepted,
+          d.origin.mapping() == null ? null : now.plus(ImportJournal.WINDOW)), d.bytes, input.retainPassword());
+      audit(id, "REVIEW_IMPORT", d.source, null, Map.of("batch", key, "accepted", accepted.size()));
+    } else check(input.retainPassword() == null, "Select new activity to retain the source");
     var result = new Imported(added, duplicates, settled, a.revision);
     org.springframework.transaction.support.TransactionSynchronizationManager
         .registerSynchronization(
@@ -598,6 +701,7 @@ public class LedgerService {
               @Override
               public void afterCommit() {
                 synchronized (LedgerService.this) {
+                  Arrays.fill(d.bytes, (byte)0);
                   d.approvalHash = fingerprint;
                   d.result = result;
                 }
@@ -955,6 +1059,68 @@ public class LedgerService {
     audits.save(event);
     audit(AccessContext.publicationId(), "PUBLISH_EVIDENCE", event.source, null, provenance);
     return snapshot;
+  }
+
+  public record Rename(Long revision, String name, String reason) {}
+  public record Undo(Long revision, String reason) {}
+
+  @Transactional
+  public AccountView rename(String id, Rename input) {
+    var a = account(id);
+    revision(a, input.revision());
+    String name = text(input.name(), 80, "Account name");
+    String reason = text(input.reason(), 200, "Reason");
+    check(!name.equals(a.name) && accounts.findAll().stream().noneMatch(other ->
+        !id.equals(other.id) && AccessContext.owns(other.ownerId) && name.equalsIgnoreCase(other.name)),
+        "Choose a different, distinct account name");
+    audit(id, "RENAME", reason, a.name, name);
+    a.name = name;
+    a.revision++;
+    accounts.saveAndFlush(a);
+    return view(a, today());
+  }
+
+  @Transactional(readOnly = true)
+  public List<ImportJournal.View> imports(String id) {
+    importAccount(id);
+    return journal.list(id);
+  }
+
+  @Transactional
+  public ImportJournal.Download original(String id, String key, ImportJournal.Action action) {
+    importAccount(id);
+    return journal.manage(id, key, action);
+  }
+
+  @Transactional
+  public AccountView undo(String id, String key, Undo input) {
+    var a = importAccount(id);
+    revision(a, input.revision());
+    var batch = journal.reversible(id, key);
+    String reason = text(input.reason(), 200, "Undo reason");
+    check(a.revision == batch.revision() && !Objects.equals(a.reconciledRevision, a.revision)
+            && audits.findByAccountIdOrderByRecordedAtDesc(id).stream()
+                .noneMatch(e -> e.action.equals("RECONCILE") && !e.recordedAt.isBefore(batch.savedAt())),
+        "The account was changed or reconciled after import. Use a sourced correction.");
+    var inserted = new ArrayList<LedgerEntry>();
+    var ids = new HashSet<String>();
+    for (var line : batch.rows()) {
+      var e = entries.findById(line.entryId()).orElseThrow(() -> new IllegalArgumentException("Activity changed"));
+      unprotected(a, e.date);
+      check(e.accountId.equals(id) && row(e).equals(line.approved()) && ids.add(e.id)
+              && e.reviewState.equals("PROVISIONAL") && e.linkedEntryId == null && e.categoryId == null
+              && e.allocations.isEmpty() && e.source.equals(batch.label()),
+          "Imported activity has changed. Use a sourced correction.");
+      inserted.add(e);
+    }
+    check(entries.findAll().stream().noneMatch(e -> ids.contains(e.linkedEntryId)), "Unlink related activity first");
+    journal.reverse(id, key, ids);
+    entries.deleteAll(inserted);
+    entries.flush();
+    a.revision++;
+    accounts.saveAndFlush(a);
+    audit(id, "UNDO_WORKBOOK", reason, Map.of("batch",key,"entries",ids), Map.of("revision",a.revision));
+    return view(a,today());
   }
 
   public record Sharing(Long revision,boolean shared) {}

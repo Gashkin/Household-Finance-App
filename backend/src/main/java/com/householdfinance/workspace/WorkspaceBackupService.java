@@ -147,10 +147,14 @@ public class WorkspaceBackupService {
         byte[] plain=encodeSnapshot();
         Arrays.fill(plain,(byte)0);
     }
-    @Transactional(readOnly=true, isolation=Isolation.SERIALIZABLE)
+    @org.springframework.beans.factory.annotation.Autowired private com.householdfinance.ledger.ImportJournal imports;
+
+    @Transactional(isolation=Isolation.SERIALIZABLE)
     public byte[] exportBackup(String password) {
         com.householdfinance.access.AccessContext.requireCustodian();
         BackupCrypto.validatePassword(password);
+        imports.preparingBackup();
+        entityManager.flush();
         byte[] plain = encodeSnapshot();
         try { return BackupCrypto.encrypt(plain,password); }
         finally { Arrays.fill(plain,(byte)0); }
@@ -256,6 +260,7 @@ public class WorkspaceBackupService {
                 for (int i=0; i<row.size(); i++) statement.setString(i+1,row.get(i));
             });
         }
+        imports.validateRestored();
         if (archive.tables().containsKey("WEALTH_HOLDINGS")) com.householdfinance.ledger.NetWorthService.validateRestored(jdbc);
         if(archive.version()>=10) validateAllocationLinks();
         if (archive.version() >= 11) {
