@@ -1,13 +1,17 @@
 import {test, expect} from "@playwright/test";
 import {readFile} from "node:fs/promises";
-import {unlockFixture} from "./workspace-helper";
+import {PASSWORD} from "./workspace-helper";
 import {openWorkspace} from "./workspace-navigation";
 
-test.use({extraHTTPHeaders: {"X-Workspace-Request": "1"}});
-test.beforeEach(unlockFixture);
-test.afterEach(async ({page,request}) => {
+// Exercise the staged app on the synthetic single-origin server. The shared
+// development fixture needs its full 30-account allowance for other journeys.
+test.use({baseURL:"http://127.0.0.1:8082", extraHTTPHeaders: {"X-Workspace-Request": "1"}});
+test.beforeEach(async ({page}) => {
+  const response = await page.request.post("/api/workspace/unlock", {data:{password:PASSWORD}});
+  expect(response.status()).toBe(204);
+});
+test.afterEach(async ({page}) => {
   await page.request.post("/api/workspace/lock");
-  await request.post("/api/workspace/lock");
 });
 
 test("review a mixed AIB file, recover the original, then identify a partial replay", async ({page},info) => {
@@ -18,7 +22,7 @@ test("review a mixed AIB file, recover the original, then identify a partial rep
   const created = await page.request.post("/api/ledger/accounts",{data:{
     name, kind:"DEBT", openingDate:previous, openingEuro:"-25", source:"Synthetic opening",
   }});
-  expect(created.ok()).toBeTruthy();
+  expect(created.ok(),await created.text()).toBeTruthy();
   const account = await created.json();
   await page.goto("/");
   await openWorkspace(page,"Money position");
