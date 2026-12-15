@@ -1025,3 +1025,10 @@ body {
   .risk-warning { padding: .8rem; }
   .risk-actions > div, .risk-actions label { width: 100%; }
 }
+
+.import-history, .source-text { overflow-wrap: anywhere; }
+.source-text { white-space: pre-wrap; color: #334155; }
+.import-batch { border-top: 1px solid #dae1ea; padding: 1rem 0; }
+.import-batch > summary { font-weight: 600; }
+.ledger-proposal:disabled { background: #f7f9fc; }
+.ledger-totals strong { display: block; }
