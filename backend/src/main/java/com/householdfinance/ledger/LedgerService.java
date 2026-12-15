@@ -469,6 +469,63 @@ public class LedgerService {
     });
   }
 
+  public record Recheck(List<Row> rows) {}
+  public record Comparison(String reference, boolean possibleOverlap, List<Row> matches) {}
+  private record Evidence(Row source, Row current) {}
+
+  /** An edited booking and its original bank facts are evidence for the same payment. */
+  private Map<LocalDate,List<Evidence>> evidence(List<LedgerEntry> existing, List<ImportJournal.View> history) {
+    var byDate = new HashMap<LocalDate,List<Evidence>>();
+    var current = new HashMap<String,Row>();
+    for (var entry : existing) {
+      if (entry.status.equals("VOID")) continue;
+      Row saved = row(entry);
+      current.put(entry.id, saved);
+      byDate.computeIfAbsent(saved.date(), k -> new ArrayList<>()).add(new Evidence(saved,saved));
+    }
+    for (var batch : history) {
+      if (batch.reversed()) continue;
+      for (var line : batch.receipt().rows()) {
+        var saved = current.get(line.entryId());
+        var original = line.normalized();
+        if (saved != null && !original.equals(saved))
+          byDate.computeIfAbsent(original.date(), k -> new ArrayList<>()).add(new Evidence(original,saved));
+      }
+    }
+    return byDate;
+  }
+
+  private Comparison compare(Row r, Map<LocalDate,List<Evidence>> index, Collection<Row> candidates) {
+    var matches = index.getOrDefault(r.date(), List.of()).stream()
+        .filter(e -> !e.current.reference().equals(r.reference())
+            && (e.source.amountEuro().equals(r.amountEuro())
+                || e.source.description().equalsIgnoreCase(r.description())))
+        .map(Evidence::current).distinct().limit(3).toList();
+    boolean similar = !matches.isEmpty() || candidates.stream().anyMatch(other ->
+        !other.reference().equals(r.reference()) && other.date().equals(r.date())
+            && other.amountEuro().equals(r.amountEuro()));
+    return new Comparison(r.reference(), similar, matches);
+  }
+
+  @Transactional(readOnly = true)
+  public synchronized List<Comparison> recheck(String id, String key, Recheck input) {
+    purge();
+    var account = importAccount(id);
+    var draft = drafts.get(key);
+    check(draft != null && draft.account.equals(id) && draft.result == null && account.revision == draft.revision,
+        "Expired or changed source. Preview again.");
+    check(input.rows() != null && !input.rows().isEmpty() && input.rows().size() <= 500,
+        "Check 1–500 activity rows");
+    var rows = input.rows().stream().map(r -> normalize(r,account)).toList();
+    var index = evidence(entries.findByAccountIdOrderByDateAscReferenceAsc(id),journal.list(id));
+    return rows.stream().map(r -> {
+      check(draft.rows.containsKey(r.reference()), "Use only previewed references");
+      var result = compare(r,index,rows);
+      return new Comparison(r.reference(),result.possibleOverlap() || draft.overlaps.contains(r.reference()),
+          result.matches());
+    }).toList();
+  }
+
   private LedgerAccount importAccount(String id) {
     AccessContext.requireEdit();
     var a = account(id);
@@ -517,7 +574,8 @@ public class LedgerService {
         parsed.accountHash(), input.mapping(), layout);
     journal.checkMapping(id, d.origin);
     var importedLines = new HashSet<Integer>();
-    for (var batch : journal.list(id)) {
+    var history = journal.list(id);
+    for (var batch : history) {
       var prior = batch.receipt().source();
       if (!batch.reversed() && prior.digest().equals(parsed.digest()) && prior.sheet() == d.origin.sheet())
         batch.receipt().rows().forEach(r -> importedLines.add(r.line()));
@@ -543,11 +601,9 @@ public class LedgerService {
     check(!provider || issues.isEmpty(), "Bank feed validation failed. No activity imported.");
     var existing = entries.findByAccountIdOrderByDateAscReferenceAsc(id);
     var byReference = new HashMap<String, LedgerEntry>();
-    var byDate = new HashMap<LocalDate,List<LedgerEntry>>();
-    for (var e : existing) {
-      byReference.put(e.reference, e);
-      if (!e.status.equals("VOID")) byDate.computeIfAbsent(e.date, k -> new ArrayList<>()).add(e);
-    }
+    var index = evidence(existing, history);
+    for (var e : existing) byReference.put(e.reference,e);
+    var candidates = d.rows.values().stream().map(LedgerCsv.SourceRow::row).toList();
     var proposals = new ArrayList<Proposal>();
     long total = 0;
     for (var record : d.rows.values()) {
@@ -560,13 +616,9 @@ public class LedgerService {
       else if (!type.equals("DUPLICATE") && !type.equals("CONFLICT") && a.reconciledDate != null
           && (!r.date().isAfter(a.reconciledDate) || old != null && !old.date.isAfter(a.reconciledDate)))
         type = "PROTECTED";
-      var matches = byDate.getOrDefault(r.date(), List.of()).stream()
-          .filter(e -> !e.reference.equals(r.reference())
-              && (amount == e.amountMinor || e.description.equalsIgnoreCase(r.description())))
-          .limit(3).map(this::row).toList();
-      boolean similar = !matches.isEmpty() || d.rows.values().stream().map(LedgerCsv.SourceRow::row)
-          .anyMatch(other -> other != r && other.date().equals(r.date()) && other.amountEuro().equals(r.amountEuro()));
-      if (old != null) matches = List.of(row(old));
+      var comparison = compare(r,index,candidates);
+      boolean similar = comparison.possibleOverlap();
+      var matches = old == null ? comparison.matches() : List.of(row(old));
       if ("CONFLICT".equals(type) || "PROTECTED".equals(type)) d.blocked.add(r.reference());
       if ("DUPLICATE".equals(type)) d.duplicates.add(r.reference());
       // Stable source references retain the existing explicit batch acknowledgement.
@@ -635,12 +687,12 @@ public class LedgerService {
     Set<String> selected = new HashSet<>();
     int added = 0, duplicates = 0, settled = 0;
     var accepted = new ArrayList<ImportJournal.Accepted>();
-    check(
-        entries.findByAccountIdOrderByDateAscReferenceAsc(id).size() + input.rows().size()
-            <= 50_000,
-        "Account activity limit reached");
-    for (Row value : input.rows()) {
-      Row r = normalize(value, a);
+    var existing = entries.findByAccountIdOrderByDateAscReferenceAsc(id);
+    check(existing.size() + input.rows().size() <= 50_000, "Account activity limit reached");
+    var finalRows = input.rows().stream().map(r -> normalize(r,a)).toList();
+    boolean bankFile = d.origin.profile().startsWith("AIB_");
+    var index = bankFile ? evidence(existing,journal.list(id)) : null;
+    for (Row r : finalRows) {
       check(
           selected.add(r.reference())
               && d.rows.containsKey(r.reference()),
@@ -652,9 +704,9 @@ public class LedgerService {
         duplicates++;
         continue;
       }
-      check(!d.overlaps.contains(r.reference()) || input.separateReferences() != null
-              && input.separateReferences().contains(r.reference()),
-          "Confirm each possible overlap separately before including it");
+      if (bankFile && (d.overlaps.contains(r.reference()) || compare(r,index,finalRows).possibleOverlap()))
+        check(input.separateReferences() != null && input.separateReferences().contains(r.reference()),
+            "Check edited activity and confirm each separate payment before including it");
       var old = entries.findByAccountIdAndReference(id, r.reference()).orElse(null);
       String type = disposition(r, old);
       if (d.origin.mapping() != null) {

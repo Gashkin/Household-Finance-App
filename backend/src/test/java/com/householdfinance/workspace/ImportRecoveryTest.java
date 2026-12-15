@@ -91,4 +91,69 @@ class ImportRecoveryTest {
       assertTrue(service.preview(account,input).seenBefore());
     }
   }
+  /** Read the same conservative envelope units as admission. All mutations go through the application. */
+  private long capacity(ConfigurableApplicationContext app) {
+    var jdbc = app.getBean(org.springframework.jdbc.core.JdbcTemplate.class);
+    var mapper = app.getBean(ObjectMapper.class);
+    // These measurements precede recovery. The sole identity fits within the shared reserve.
+    long[] left = {BackupCrypto.MAX_BYTES - 1024 - WorkspaceBackupService.RECOVERY_SPACE};
+    for (String table : WorkspaceBackupService.ALL_TABLES) {
+      if (table.equals("HOUSEHOLD_USERS")) continue;
+      jdbc.query("SELECT * FROM " + table, rs -> {
+        for (int i=1;i<=rs.getMetaData().getColumnCount();i++) {
+          String value = rs.getString(i);
+          left[0] -= value == null ? 4 : 4 + 6L * value.length();
+        }
+        if (table.equals("LEDGER_REVIEW_RECORDS") && rs.getString("KIND").equals("IMPORT_BATCH"))
+          left[0] -= 6L * ImportJournal.reserveCharacters(rs.getString("PAYLOAD"),rs.getString("REVISION"),mapper);
+      });
+    }
+    return left[0];
+  }
+
+  private void retain(LedgerService service, String id, int number, int padding) {
+    String text = "reference,date,description,amount\nitem-" + number + ",2026-01-01,Test,-1\n"
+        + "ignored,invalid," + "€".repeat(padding) + ",1\n";
+    var p = service.preview(id,new PreviewInput(text,"Synthetic file"));
+    service.approve(id,p.id(),new Approval(p.revision(),List.of(p.proposals().getFirst().row()),
+        true,List.of(),"synthetic capacity source",false));
+  }
+
+  @Test void retainedImportsReserveRoomThroughCounterGrowthAndRejectExcessAtomically() {
+    String id, password = "synthetic capacity backup";
+    byte[] archive = null;
+    try (var app = open("capacity")) {
+      var service = app.getBean(LedgerService.class);
+      var backups = app.getBean(WorkspaceBackupService.class);
+      id = service.create(new AccountInput("Capacity","CASH",LocalDate.of(2026,1,1),"100","Opening")).id();
+      for (int i=1;i<=3;i++) retain(service,id,i,98500);
+      long before = capacity(app);
+      retain(service,id,4,98500);
+      long remaining = capacity(app);
+      // Three UTF-8 bytes per padding character become four base64 characters.
+      long fixed = before - remaining - 98500L * 24;
+      retain(service,id,5,Math.toIntExact((remaining-fixed-350)/24));
+      assertTrue(capacity(app) >= 0 && capacity(app) < 800);
+      var counts = backups.counts();
+      var position = service.position(LocalDate.of(2026,1,1));
+      assertThrows(IllegalArgumentException.class, () -> retain(service,id,6,1000));
+      assertEquals(counts,backups.counts());
+      assertEquals(position,service.position(LocalDate.of(2026,1,1)));
+      assertEquals(5,service.imports(id).size());
+      long admitted = capacity(app);
+      for (int n=0;n<10;n++) {
+        archive = backups.exportBackup(password);
+        assertEquals(admitted,capacity(app));
+      }
+    }
+    try (var app = open("capacity-restored")) {
+      app.getBean(WorkspaceBackupService.class).restore(archive,password,"RESTORE INTO EMPTY WORKSPACE");
+      var service = app.getBean(LedgerService.class);
+      assertEquals(5,service.activity(id).size());
+      assertEquals(5,service.imports(id).size());
+      assertTrue(service.imports(id).stream().allMatch(v -> v.retained() && v.backupCount()==10));
+      assertNotNull(app.getBean(WorkspaceBackupService.class).exportBackup(password));
+    }
+  }
+
 }

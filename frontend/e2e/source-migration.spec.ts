@@ -13,9 +13,10 @@ test.afterEach(async ({page,request}) => {
 test("review a mixed AIB file, recover the original, then identify a partial replay", async ({page},info) => {
   test.setTimeout(75000);
   const day = (await (await page.request.get("/api/forecast")).json()).today;
+  const previous = new Date(Date.parse(day) - 86400000).toISOString().slice(0,10);
   const name = "Synthetic card " + info.project.name;
   const created = await page.request.post("/api/ledger/accounts",{data:{
-    name, kind:"DEBT", openingDate:day, openingEuro:"-25", source:"Synthetic opening",
+    name, kind:"DEBT", openingDate:previous, openingEuro:"-25", source:"Synthetic opening",
   }});
   expect(created.ok()).toBeTruthy();
   const account = await created.json();
@@ -37,6 +38,9 @@ test("review a mixed AIB file, recover the original, then identify a partial rep
   const review = page.getByRole("region",{name:"Review imported activity"});
   await expect(review).toContainText("Row 3 · Check date");
   await expect(review).not.toContainText("Latest balance in file");
+  await page.getByLabel("Import row 1 date").fill(previous);
+  await page.getByRole("button",{name:"Check edited activity"}).click();
+  await expect(page.getByLabel("Include import row 1")).toBeChecked();
   await page.getByLabel("Include import row 2").uncheck();
   await page.getByLabel(/I confirm posted account/).check();
   await page.getByLabel(/Keep an encrypted copy/).check();
@@ -61,6 +65,32 @@ test("review a mixed AIB file, recover the original, then identify a partial rep
   await expect(page.getByLabel("Include import row 1")).toBeDisabled();
   await expect(page.getByLabel("Include import row 2")).toBeChecked();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+  // The earlier correction must not make a differently encoded re-export look new.
+  const input = page.getByLabel("Activity CSV",{exact:true});
+  await input.fill(csv + "\n");
+  await button.click();
+  const first = page.getByLabel("Include import row 1");
+  await expect(first).toBeEnabled();
+  await expect(first).not.toBeChecked();
+  await expect(review).toContainText(previous + " · Synthetic fare");
+
+  // A different payment becomes a match only after editing its amount.
+  await input.fill(csv.split("\r\n")[0] + "\n" + posted + "," + previous + ",Other,5.50,,,Debit\n");
+  await button.click();
+  await expect(first).toBeChecked();
+  await page.getByLabel(/I confirm posted account/).check();
+  await page.getByLabel(/I reviewed these facts/).check();
+  await expect(approve).toBeEnabled();
+  await page.getByLabel("Import row 1 amountEuro").fill("-3.50");
+  await expect(approve).toBeDisabled();
+  await page.getByRole("button",{name:"Check edited activity"}).click();
+  await expect(review).toContainText("Related activity");
+  await expect(review).toContainText(previous + " · Synthetic fare");
+  await expect(first).not.toBeChecked();
+  await expect(review).toContainText("Include as a separate payment");
+  await first.check();
+  await page.getByLabel(/I reviewed these facts/).check();
+  await expect(approve).toBeEnabled();
   await page.getByText("Rename this account",{exact:true}).click();
   await page.getByLabel("New account name").fill(name + " renamed");
   await page.getByLabel("Reason for rename").fill("Synthetic correction");

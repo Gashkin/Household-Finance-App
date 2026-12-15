@@ -250,4 +250,56 @@ class SourceMigrationTest {
     assertTrue(ledger.history(account).stream().anyMatch(a -> a.action.equals("ORIGINAL_EXPIRED")));
     assertEquals(9600,current().bookedMinor());
   }
+  @Test void reexportStillFindsTheOriginalSourceAfterMovingItsApprovedDate() {
+    String csv = AIB + source("source-2042","Coffee");
+    var p = ledger.preview(account,new PreviewInput(csv,"First"));
+    var row = p.proposals().getFirst().row();
+    Row earlier = new Row(row.reference(),today.minusDays(1),row.description(),row.amountEuro(),"BOOKED","ACTIVITY");
+    ledger.approve(account,p.id(),new Approval(p.revision(),List.of(earlier),true,List.of(),null,true));
+    var other = ledger.preview(account,new PreviewInput(csv + "\n","Another export"));
+    var possible = other.proposals().getFirst();
+    assertEquals("NEW",possible.disposition());
+    assertTrue(possible.possibleOverlap());
+    assertEquals(List.of(earlier),possible.matches());
+    var events = ledger.history(account).size();
+    assertThrows(IllegalArgumentException.class, () -> ledger.approve(account,other.id(),
+        new Approval(other.revision(),List.of(possible.row()),true,List.of(),null,true)));
+    assertEquals(9750,current().bookedMinor());
+    assertEquals(1,ledger.activity(account).size());
+    assertEquals(1,ledger.imports(account).size());
+    assertEquals(events,ledger.history(account).size());
+  }
+
+  @Test void finalEditedFactsMustBeCheckedAgainstSavedAndOtherSelectedRows() {
+    String original = source("edit-2142","Coffee");
+    var p = ledger.preview(account,new PreviewInput(AIB + original,"First"));
+    ledger.approve(account,p.id(),select(p,0,null));
+    String a = source("edit-2142","Other").replace("2.50","3.00");
+    String b = source("edit-2142","Different").replace("2.50","4.00");
+    var preview = ledger.preview(account,new PreviewInput(AIB + a + b,"Second"));
+    assertTrue(preview.proposals().stream().noneMatch(Proposal::possibleOverlap));
+    var left = preview.proposals().getFirst().row();
+    var right = preview.proposals().getLast().row();
+    var existing = new Row(left.reference(),today,"Coffee","-2.50","BOOKED","ACTIVITY");
+    var twin = new Row(right.reference(),today,"Other","-3.00","BOOKED","ACTIVITY");
+    var matches = ledger.recheck(account,preview.id(),new Recheck(List.of(existing,right)));
+    assertTrue(matches.getFirst().possibleOverlap());
+    assertEquals("Coffee",matches.getFirst().matches().getFirst().description());
+    assertTrue(ledger.recheck(account,preview.id(),new Recheck(List.of(left,twin))).stream()
+        .allMatch(Comparison::possibleOverlap));
+    var events = ledger.history(account).size();
+    for (var selection : List.of(List.of(right,existing),List.of(left,twin))) {
+      assertThrows(IllegalArgumentException.class, () -> ledger.approve(account,preview.id(),
+          new Approval(preview.revision(),selection,true,List.of(),null,true)));
+      assertEquals(9750,current().bookedMinor());
+      assertEquals(1,ledger.activity(account).size());
+      assertEquals(1,ledger.imports(account).size());
+      assertEquals(events,ledger.history(account).size());
+    }
+    var result = ledger.approve(account,preview.id(),new Approval(preview.revision(),List.of(left,twin),true,
+        List.of(left.reference(),right.reference()),null,true));
+    assertEquals(2,result.added());
+    assertEquals(9150,current().bookedMinor());
+  }
+
 }

@@ -87,6 +87,7 @@ export default function MoneyPositionWorkspace({
   const [retain, setRetain] = useState(false);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
+  const [needsCheck, setNeedsCheck] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [csv, setCsv] = useState(header),
     [source, setSource] = useState(""),
@@ -279,6 +280,7 @@ export default function MoneyPositionWorkspace({
     setProposals([]);
     setReviewed(false);
     setConfirmed(false);
+    setNeedsCheck(false);
     setRetain(false);
     setPassword("");
     setRepeat("");
@@ -311,6 +313,25 @@ export default function MoneyPositionWorkspace({
         })),
       );
       setReviewed(false);
+    });
+  }
+  async function checkEdits() {
+    if (!preview) return;
+    await run(async () => {
+      const editable = proposals.filter(p => ["NEW", "SETTLE_PENDING"].includes(p.disposition));
+      const results = await ledger<{reference: string; possibleOverlap: boolean; matches: ActivityRow[]}[]>(
+        "/accounts/" + selected + "/previews/" + preview.id + "/recheck",
+        {rows: editable.map(p => p.row)},
+      );
+      const byRef = new Map(results.map(r => [r.reference, r]));
+      setProposals(previous => previous.map(p => {
+        const match = byRef.get(p.row.reference);
+        return match ? {...p, possibleOverlap: match.possibleOverlap, matches: match.matches,
+          include: p.include && !match.possibleOverlap} : p;
+      }));
+      setReviewed(false);
+      setNeedsCheck(false);
+      setMessage("Edits checked. Any possible overlaps are now unchecked. Review each one before including it.");
     });
   }
   async function approve() {
@@ -752,7 +773,7 @@ export default function MoneyPositionWorkspace({
                               {p.originalDate && <p className="source-text">Source {p.originalDate} · {p.originalDescription}
                                 {" "}· €{preview.proposals[index].row.amountEuro}{p.balance && " · Balance €" + p.balance}</p>}
                               {p.matches?.map(m => <p key={m.reference} className="ledger-warnings">
-                                Existing {m.reference} · {m.date} · {m.description} · €{m.amountEuro} · {m.status}
+                                Related activity {m.reference} · {m.date} · {m.description} · €{m.amountEuro} · {m.status}
                               </p>)}
                               {p.disposition === "PROTECTED" && <p>Reopen reconciliation with a reason before importing this date.</p>}
                               <label>
@@ -807,12 +828,17 @@ export default function MoneyPositionWorkspace({
                                         ),
                                       );
                                       setReviewed(false);
+                                      if (preview.format === "AIB") setNeedsCheck(true);
                                     }}
                                   />
                                 </label>
                               ))}
                             </fieldset>
                           ))}
+                          {needsCheck && <div className="ledger-warnings">
+                            Check the edited payment against saved activity and other rows before approval.
+                            <button type="button" onClick={checkEdits}>Check edited activity</button>
+                          </div>}
                           {preview.canRetain && <>
                             <label className="ledger-check">
                               <input type="checkbox" checked={retain} onChange={e => {
@@ -833,6 +859,7 @@ export default function MoneyPositionWorkspace({
                           <label className="ledger-check">
                             <input
                               type="checkbox"
+                              disabled={needsCheck}
                               checked={reviewed}
                               onChange={(e) => setReviewed(e.target.checked)}
                             />
@@ -842,7 +869,7 @@ export default function MoneyPositionWorkspace({
                           <button
                             type="button"
                             disabled={
-                              !reviewed || !proposals.some((p) => p.include)
+                              needsCheck || !reviewed || !proposals.some((p) => p.include)
                               || (!!preview.maskedAccount && !confirmed)
                               || (retain && (password.length < 16 || password !== repeat))
                             }

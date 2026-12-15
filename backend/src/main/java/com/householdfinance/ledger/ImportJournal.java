@@ -170,6 +170,23 @@ public class ImportJournal {
   @Transactional
   public void expire() { maintain(false); }
 
+  /** Charge the largest metadata representation at admission, even before the first export.
+   * Also reserve an expiry audit (three UUIDs, timestamp, action and source) without relying
+   * on how much space deleting a small attachment might free. Units are snapshot characters.
+   */
+  public static int reserveCharacters(String payload, String revision, ObjectMapper json) {
+    try {
+      var node = json.readTree(payload);
+      if (!node.hasNonNull("encrypted")) return 0;
+      int current = node.path("lastBackup").toString().length()
+          + node.path("backupCount").toString().length() + revision.length();
+      // 40 covers a quoted ISO instant including extended years and nanos. Longs take up to 19 digits.
+      return 256 + Math.max(0, 40 + 19 + 19 - current);
+    } catch (java.io.IOException e) {
+      throw new IllegalArgumentException("Invalid import receipt");
+    }
+  }
+
   /** Record inclusion in an encrypted export, never in the admission guard's capacity probes. */
   @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
   public void preparingBackup() {

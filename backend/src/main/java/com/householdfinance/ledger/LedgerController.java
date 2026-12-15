@@ -175,6 +175,12 @@ public class LedgerController {
     return service.preview(id, body(r, LedgerService.PreviewInput.class));
   }
 
+  @PostMapping("/accounts/{id}/previews/{key}/recheck")
+  public Object recheck(@PathVariable("id") String id, @PathVariable("key") String key, HttpServletRequest r)
+      throws IOException {
+    return service.recheck(id, key, body(r, LedgerService.Recheck.class));
+  }
+
   @PostMapping("/accounts/{id}/previews/{key}/approve")
   public LedgerService.Imported approve(
       @PathVariable("id") String id, @PathVariable("key") String key, HttpServletRequest r)
