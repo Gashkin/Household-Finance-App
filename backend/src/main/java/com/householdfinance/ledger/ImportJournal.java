@@ -8,7 +8,6 @@ import java.time.*;
 import java.util.*;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -166,7 +165,6 @@ public class ImportJournal {
     return new Download(null);
   }
 
-  @Scheduled(initialDelay = 60000, fixedDelay = 3600000)
   @Transactional
   public void expire() { maintain(false); }
 
