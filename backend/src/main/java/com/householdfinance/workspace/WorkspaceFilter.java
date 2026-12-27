@@ -24,7 +24,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
     private static final Set<String> PASSIVE_READS = Set.of(
         "/api/workspace/status", "/api/access/me", "/api/contracts/alerts");
     private record Session(Instant created, Instant seen, String userId, long revision, Instant verified,
-                           String transport, String id, String device) {}
+                           String transport, String id, String device, Instant leaseUntil) {}
     private AccessService users;
     private HomeTransport home;
     private final Map<String, Session> sessions = new HashMap<>();
@@ -65,10 +65,10 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         Session session = sessions.get(token);
         if (session == null || !session.transport().equals(transport(request))) return false;
         if (users != null && users.active(session.userId(),session.revision()) == null) { sessions.remove(token); return false; }
-        boolean passiveRead = PASSIVE_READS.contains(request.getRequestURI())
+        boolean passiveRead = request.getRequestURI().equals("/api/workspace/presence") || PASSIVE_READS.contains(request.getRequestURI())
             && ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()));
         Instant seen = passiveRead ? session.seen() : now;
-        sessions.put(token, new Session(session.created(), seen, session.userId(), session.revision(),session.verified(),session.transport(),session.id(),session.device()));
+        sessions.put(token, new Session(session.created(), seen, session.userId(), session.revision(),session.verified(),session.transport(),session.id(),session.device(),session.leaseUntil()));
         return true;
     }
     private String transport(HttpServletRequest request) {
@@ -79,6 +79,14 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         if(ua.contains("Android")) return "Android browser";
         if(ua.contains("Windows")) return "Windows browser";
         return "Other browser";
+    }
+    /** Only explicit foreground presence extends a home session. Ordinary reads never do. */
+    public synchronized boolean renewHomeLease(HttpServletRequest request) {
+        if(!authenticated(request)) return false;
+        String token=token(request); Session s=sessions.get(token);
+        if(s.leaseUntil()!=null) sessions.put(token,new Session(s.created(),s.seen(),s.userId(),s.revision(),
+            s.verified(),s.transport(),s.id(),s.device(),clock.instant().plusSeconds(30)));
+        return true;
     }
     public record DeviceSession(String id,String device,String connection,Instant created,Instant seen,boolean current) {}
     public synchronized List<DeviceSession> devices(HttpServletRequest request) {
@@ -95,7 +103,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         return sessions.entrySet().removeIf(e->e.getValue().userId().equals(actor.id()) && e.getValue().id().equals(id));
     }
     private boolean expired(Session s, Instant now) {
-        return !now.isBefore(s.seen().plusSeconds(1800)) || !now.isBefore(s.created().plusSeconds(28800));
+        return (s.leaseUntil()!=null && !now.isBefore(s.leaseUntil())) || !now.isBefore(s.seen().plusSeconds(1800)) || !now.isBefore(s.created().plusSeconds(28800));
     }
     public synchronized String sessionBinding(HttpServletRequest request) {
         if (!authenticated(request)) throw new IllegalArgumentException("Unlock the workspace before connecting");
@@ -131,7 +139,9 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         if (sessions.size() >= 32) return 429;
         if(authenticated(request)) sessions.remove(token(request));
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(BackupCrypto.random(32));
-        sessions.put(token, new Session(now, now,actor==null?"owner":actor.id(),actor==null?0:actor.revision(),now,transport(request),UUID.randomUUID().toString(),device(request)));
+        String transport=transport(request);
+        sessions.put(token, new Session(now, now,actor==null?"owner":actor.id(),actor==null?0:actor.revision(),now,transport,UUID.randomUUID().toString(),device(request),
+            transport.equals("loopback")?null:now.plusSeconds(30)));
         cookie(response, token, request.isSecure(), 28800);
         return 204;
     }
@@ -154,7 +164,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         namedAttempts.put(key,new Attempts(count.start(),count.count()+1));
         if(!users.verifies(a.id(),password)){users.audit(a.id(),a.id(),"REAUTH","DENIED");return false;}
         namedAttempts.remove(key);users.audit(a.id(),a.id(),"REAUTH","SUCCESS");
-        var s=sessions.get(token(request));sessions.put(token(request),new Session(s.created(),s.seen(),s.userId(),s.revision(),clock.instant(),s.transport(),s.id(),s.device()));return true;
+        var s=sessions.get(token(request));sessions.put(token(request),new Session(s.created(),s.seen(),s.userId(),s.revision(),clock.instant(),s.transport(),s.id(),s.device(),s.leaseUntil()));return true;
     }
     public synchronized void revokeAll(){sessions.clear();}
     /** MCP shares the same admission lock as local edits, restore and recovery. */
@@ -182,7 +192,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         if(homeRequest && (path.startsWith("/api/banking") || path.startsWith("/api/bank-sandbox")
                 || path.startsWith("/bank/") || path.startsWith("/api/mcp")
                 || path.equals("/api/workspace/backup") || path.equals("/api/workspace/restore")
-                || path.startsWith("/api/workspace/operations"))) { deny(response,403,"Use the local workspace for this operation"); return; }
+                || path.equals("/api/workspace/records") || path.startsWith("/api/workspace/operations"))) { deny(response,403,"Use the local workspace for this operation"); return; }
         String origin = request.getHeader("Origin");
         String fetchSite = request.getHeader("Sec-Fetch-Site");
         boolean callbackNavigation = path.equals("/bank/callback") && request.getMethod().equals("GET") && "navigate".equals(request.getHeader("Sec-Fetch-Mode")) && "document".equals(request.getHeader("Sec-Fetch-Dest"));

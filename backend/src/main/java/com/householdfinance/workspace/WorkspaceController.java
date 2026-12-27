@@ -24,6 +24,9 @@ public class WorkspaceController {
         Password input = read(request,2048,Password.class);
         return ResponseEntity.status(access.login(input.username(),input.password(), request,response)).build();
     }
+    @PostMapping("/presence") public ResponseEntity<Void> presence(HttpServletRequest request) {
+        return ResponseEntity.status(access.renewHomeLease(request)?204:401).build();
+    }
     @PostMapping("/lock") public void lock(HttpServletRequest request,HttpServletResponse response) { access.logout(request,response); }
     @GetMapping("/records") public Map<String,Long> records() { return backups.counts(); }
     @PostMapping(value="/backup", produces=MediaType.APPLICATION_OCTET_STREAM_VALUE)

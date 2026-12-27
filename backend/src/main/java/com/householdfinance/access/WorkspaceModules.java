@@ -106,7 +106,7 @@ public final class WorkspaceModules {
 
   private static final Set<String> PERSONAL_PATHS = Set.of(
       "/api/access/me", "/api/access/reauth", "/api/access/recovery-code",
-      "/api/workspace/lock", "/api/workspace/status", "/auth/me");
+      "/api/workspace/lock", "/api/workspace/presence", "/api/workspace/status", "/auth/me");
   private static final Set<String> REPORT_PATHS = Set.of(
       "/api/reports", "/api/reports/options", "/api/reports/download");
   private static final Set<String> POSITION_PATHS = Set.of(

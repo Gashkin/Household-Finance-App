@@ -61,6 +61,47 @@ class HomeDeviceAccessTest {
         assertFalse(filter.authenticated(lan));
     }
 
+    @Test void homeLeaseExpiresWithoutForegroundRenewal() {
+        var clock=new WorkspaceFilterTest.MutableClock();
+        var filter=new WorkspaceFilter("synthetic-local-workspace-password","",clock);
+        org.springframework.test.util.ReflectionTestUtils.setField(filter,"home",new HomeTransport(){
+            public boolean accepts(jakarta.servlet.http.HttpServletRequest r){return r.isSecure();}
+            public String origin(){return "https://192.168.1.2:8443";}
+        });
+        var lan=new MockHttpServletRequest();lan.setSecure(true);
+        var login=new MockHttpServletResponse();
+        assertEquals(204,filter.login("synthetic-local-workspace-password",lan,login));
+        lan.setCookies(new Cookie("workspace_session",login.getHeader("Set-Cookie").split(";",2)[0].split("=",2)[1]));
+        clock.now=clock.now.plusSeconds(29);
+        assertTrue(filter.renewHomeLease(lan));
+        clock.now=clock.now.plusSeconds(29);
+        assertTrue(filter.authenticated(lan)); // ordinary requests cannot extend the lease
+        clock.now=clock.now.plusSeconds(1);
+        assertFalse(filter.authenticated(lan));assertFalse(filter.renewHomeLease(lan));
+    }
+
+    @Test void recoveryMetadataRemainsLocalEvenForCustodian() throws Exception {
+        HomeTransport home=new HomeTransport(){
+            public boolean accepts(jakarta.servlet.http.HttpServletRequest r){return r.isSecure();}
+            public String origin(){return "https://192.168.1.2:8443";}
+        };
+        var filter=new WorkspaceFilter("synthetic-local-workspace-password","",null,home);
+        var lan=new MockHttpServletRequest("GET","/api/workspace/records");
+        lan.setSecure(true);lan.setRemoteAddr("192.168.1.3");
+        var login=new MockHttpServletResponse();
+        assertEquals(204,filter.login("synthetic-local-workspace-password",lan,login));
+        lan.setCookies(new Cookie("workspace_session",login.getHeader("Set-Cookie").split(";",2)[0].split("=",2)[1]));
+        var denied=new MockHttpServletResponse();
+        filter.doFilter(lan,denied,new MockFilterChain());assertEquals(403,denied.getStatus());
+        var local=new MockHttpServletRequest("GET","/api/workspace/records");local.setServerName("localhost");
+        var localLogin=new MockHttpServletResponse();
+        assertEquals(204,filter.login("synthetic-local-workspace-password",local,localLogin));
+        local.setCookies(new Cookie("workspace_session",localLogin.getHeader("Set-Cookie").split(";",2)[0].split("=",2)[1]));
+        var allowed=new MockHttpServletResponse();
+        var chain=new MockFilterChain();filter.doFilter(local,allowed,chain);
+        assertEquals(200,allowed.getStatus());assertNotNull(chain.getRequest());
+    }
+
     @Test void actualTlsConnectorServesOnlyEncryptedRequests() throws Exception {
         Path store=temp.resolve("server.p12");
         String pass="synthetic-test-store-password";
