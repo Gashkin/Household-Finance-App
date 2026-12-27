@@ -1,4 +1,4 @@
-param([ValidateRange(1024,65535)][int]$Port=8080)
+param([ValidateRange(1024,65535)][int]$Port=8080, [string]$HomeDeviceConfig)
 . "$PSScriptRoot\Common.ps1"
 $root = Get-InstanceRoot
 $manifest = Get-PackageManifest $PSScriptRoot
@@ -12,6 +12,23 @@ try {
         if ($Port -ne 8080) { throw 'Production callback requires port 8080.' }
         Assert-StandardRuntimeIdentity | Out-Null
         Test-EncryptedDevice $root
+    }
+    if ($HomeDeviceConfig) {
+        if ($config.Production) { throw 'Home device access cannot run with production banking enabled.' }
+        $homeFile=(Get-Item -LiteralPath $HomeDeviceConfig -ErrorAction Stop).FullName
+        $homeBase=(Join-Path $root 'home-devices')+[IO.Path]::DirectorySeparatorChar
+        if (!$homeFile.StartsWith($homeBase,[StringComparison]::OrdinalIgnoreCase)) { throw 'Use a provisioned configuration inside home-devices.' }
+        Assert-PrivatePath $homeFile
+        $homeConfig=Import-Clixml -LiteralPath $homeFile
+        if ($homeConfig.Version -ne 1) { throw 'Unsupported home device configuration.' }
+        $keyPath=(Get-Item -LiteralPath $homeConfig.KeyStore).FullName
+        if (!$keyPath.StartsWith($homeBase,[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid home device keystore path.' }
+        Assert-PrivatePath $keyPath
+        $env:WORKSPACE_HOME_ENABLED='true'; $env:WORKSPACE_HOME_ADDRESS=$homeConfig.Address
+        $env:WORKSPACE_HOME_SUBNET=$homeConfig.Subnet; $env:WORKSPACE_HOME_PORT=[string]$homeConfig.Port
+        $env:WORKSPACE_HOME_KEYSTORE=$keyPath; $env:WORKSPACE_HOME_PASSWORD=Get-PlainSecret $homeConfig.Password
+    } else {
+        $env:WORKSPACE_HOME_ENABLED='false'
     }
     $data = Join-Path $root 'data'
     if (-not (Test-Path -LiteralPath $data)) { New-Item -ItemType Directory -Path $data | Out-Null; Set-PrivatePath $data $true }
@@ -46,6 +63,6 @@ try {
     & (Join-Path $PSScriptRoot 'runtime\bin\java.exe') -jar (Join-Path $PSScriptRoot 'app.jar') '--spring.flyway.ignore-migration-patterns=' '--workbook.import.enabled=false'
     if ($LASTEXITCODE -ne 0) { throw 'Application stopped with an error. Keep the data directory; follow the recovery guide.' }
 } finally {
-    foreach ($name in @('WORKSPACE_PASSWORD','BANK_PRODUCTION_APP_ID','BANK_PRODUCTION_KEY_PATH','BANK_PRODUCTION_CALLBACK','BANK_PRODUCTION_STORE_PATH','BANK_PRODUCTION_STORAGE_KEY','BANK_PRODUCTION_ENABLED','BANK_PRODUCTION_READINESS','SPRING_DATASOURCE_URL','WORKSPACE_OPERATIONS_DIR','WORKSPACE_RELEASE','WORKSPACE_PREVIOUS_START_FAILED')) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
+    foreach ($name in @('WORKSPACE_HOME_ENABLED','WORKSPACE_HOME_ADDRESS','WORKSPACE_HOME_SUBNET','WORKSPACE_HOME_PORT','WORKSPACE_HOME_KEYSTORE','WORKSPACE_HOME_PASSWORD','WORKSPACE_PASSWORD','BANK_PRODUCTION_APP_ID','BANK_PRODUCTION_KEY_PATH','BANK_PRODUCTION_CALLBACK','BANK_PRODUCTION_STORE_PATH','BANK_PRODUCTION_STORAGE_KEY','BANK_PRODUCTION_ENABLED','BANK_PRODUCTION_READINESS','SPRING_DATASOURCE_URL','WORKSPACE_OPERATIONS_DIR','WORKSPACE_RELEASE','WORKSPACE_PREVIOUS_START_FAILED')) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
     $mutex.ReleaseMutex(); $mutex.Dispose()
 }

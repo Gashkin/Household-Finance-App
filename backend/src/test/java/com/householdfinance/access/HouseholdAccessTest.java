@@ -48,7 +48,7 @@ class HouseholdAccessTest {
     owner=login("owner",OWNER);
   }
   MockHttpServletRequestBuilder send(String method,String path,Cookie cookie,Object body)throws Exception{
-    var r=switch(method){case "PUT"->put(path);case "GET"->get(path);default->post(path);};
+    var r=switch(method){case "PUT"->put(path);case "DELETE"->delete(path);case "GET"->get(path);default->post(path);};
     r.header("X-Workspace-Request","1");if(cookie!=null)r.cookie(cookie);if(body!=null)r.contentType("application/json").content(json.writeValueAsBytes(body));return r;
   }
   JsonNode invoke(String method,String path,Cookie cookie,Object body,int status)throws Exception{
@@ -67,6 +67,23 @@ class HouseholdAccessTest {
   }
   JsonNode account(Cookie actor,String name,String amount)throws Exception{return invoke("POST","/api/ledger/accounts",actor,Map.of("name",name,"kind","CASH","openingDate",today,"openingEuro",amount,"source","Synthetic private evidence"),200);}
   JsonNode share(JsonNode a,boolean sharing)throws Exception{return invoke("PUT","/api/ledger/accounts/"+a.path("id").asText()+"/sharing",owner,Map.of("revision",a.path("revision").asLong(),"shared",sharing),200);}
+  @Test void deviceSessionsArePrivateAndRevokedOnRoleChange() throws Exception {
+    var member=enrol("deviceviewer","READER");
+    var second=login("deviceviewer",MEMBER);
+    var mine=invoke("GET","/api/access/devices",member,null,200);
+    assertEquals(2,mine.size());
+    String otherId="";
+    for(var d:mine) if(!d.path("current").asBoolean()) otherId=d.path("id").asText();
+    assertFalse(otherId.isBlank());
+    invoke("DELETE","/api/access/devices/"+otherId,owner,null,404);
+    invoke("POST","/api/access/reauth",member,Map.of("password",MEMBER),204);
+    invoke("DELETE","/api/access/devices/"+otherId,member,null,204);
+    invoke("GET","/api/access/me",second,null,401);
+    invoke("GET","/api/access/me",member,null,200);
+    invoke("POST","/api/access/reauth",owner,Map.of("password",OWNER),204);
+    grant("deviceviewer","EDITOR");
+    invoke("GET","/api/access/me",member,null,401);
+  }
   @Test void moneyRisksArePrivateEvenWithSharedCashAndConsentFailsAtomically() throws Exception {
     clock.time = LocalDate.now(ZoneId.of("Europe/Dublin")).atStartOfDay(ZoneId.of("Europe/Dublin")).toInstant();
     jdbc.update("DELETE FROM LEDGER_REVIEW_RECORDS");

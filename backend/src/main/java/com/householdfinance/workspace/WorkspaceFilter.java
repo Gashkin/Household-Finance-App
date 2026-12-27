@@ -23,8 +23,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class WorkspaceFilter extends OncePerRequestFilter {
     private static final Set<String> PASSIVE_READS = Set.of(
         "/api/workspace/status", "/api/access/me", "/api/contracts/alerts");
-    private record Session(Instant created, Instant seen, String userId, long revision, Instant verified) {}
+    private record Session(Instant created, Instant seen, String userId, long revision, Instant verified,
+                           String transport, String id, String device) {}
     private AccessService users;
+    private HomeTransport home;
     private final Map<String, Session> sessions = new HashMap<>();
     private final byte[] passwordHash;
     private final byte[] salt = BackupCrypto.random(16);
@@ -38,9 +40,13 @@ public class WorkspaceFilter extends OncePerRequestFilter {
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock(true);
     @org.springframework.beans.factory.annotation.Autowired
     public WorkspaceFilter(@Value("${workspace.password:}") String password,
-            @Value("${workspace.origins:http://127.0.0.1:5173,http://localhost:5173}") String origins, AccessService users) {
+            @Value("${workspace.origins:http://127.0.0.1:5173,http://localhost:5173}") String origins, AccessService users, Optional<HomeTransport> home) {
+        this(password, origins, users, home.orElse(null));
+    }
+    WorkspaceFilter(String password, String origins, AccessService users, HomeTransport home) {
         this(password, origins, Clock.systemUTC());
         this.users = users;
+        this.home = home;
     }
     public WorkspaceFilter(String password, String origins) {
         this(password, origins, Clock.systemUTC());
@@ -57,13 +63,36 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         sessions.entrySet().removeIf(e -> expired(e.getValue(), now));
         String token = token(request);
         Session session = sessions.get(token);
-        if (session == null) return false;
+        if (session == null || !session.transport().equals(transport(request))) return false;
         if (users != null && users.active(session.userId(),session.revision()) == null) { sessions.remove(token); return false; }
         boolean passiveRead = PASSIVE_READS.contains(request.getRequestURI())
             && ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()));
         Instant seen = passiveRead ? session.seen() : now;
-        sessions.put(token, new Session(session.created(), seen, session.userId(), session.revision(),session.verified()));
+        sessions.put(token, new Session(session.created(), seen, session.userId(), session.revision(),session.verified(),session.transport(),session.id(),session.device()));
         return true;
+    }
+    private String transport(HttpServletRequest request) {
+        return home!=null && home.accepts(request) ? home.origin() : "loopback";
+    }
+    private String device(HttpServletRequest request) {
+        String ua=Objects.toString(request.getHeader("User-Agent"),"");
+        if(ua.contains("Android")) return "Android browser";
+        if(ua.contains("Windows")) return "Windows browser";
+        return "Other browser";
+    }
+    public record DeviceSession(String id,String device,String connection,Instant created,Instant seen,boolean current) {}
+    public synchronized List<DeviceSession> devices(HttpServletRequest request) {
+        if(!authenticated(request)) return List.of();
+        String current=token(request); Session own=sessions.get(current); Instant now=clock.instant();
+        sessions.entrySet().removeIf(e->expired(e.getValue(),now));
+        return sessions.entrySet().stream().filter(e->e.getValue().userId().equals(own.userId()))
+            .map(e->{var s=e.getValue();return new DeviceSession(s.id(),s.device(),s.transport().equals("loopback")?"Local":"Home HTTPS",s.created(),s.seen(),e.getKey().equals(current));})
+            .sorted(Comparator.comparing(DeviceSession::created).reversed()).toList();
+    }
+    public synchronized boolean revokeDevice(HttpServletRequest request,String id) {
+        var actor=actor(request);
+        if(actor==null || !recent(request)) return false;
+        return sessions.entrySet().removeIf(e->e.getValue().userId().equals(actor.id()) && e.getValue().id().equals(id));
     }
     private boolean expired(Session s, Instant now) {
         return !now.isBefore(s.seen().plusSeconds(1800)) || !now.isBefore(s.created().plusSeconds(28800));
@@ -100,14 +129,14 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         namedAttempts.remove(login);
         sessions.entrySet().removeIf(e -> expired(e.getValue(), now));
         if (sessions.size() >= 32) return 429;
-        sessions.remove(token(request));
+        if(authenticated(request)) sessions.remove(token(request));
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(BackupCrypto.random(32));
-        sessions.put(token, new Session(now, now,actor==null?"owner":actor.id(),actor==null?0:actor.revision(),now));
+        sessions.put(token, new Session(now, now,actor==null?"owner":actor.id(),actor==null?0:actor.revision(),now,transport(request),UUID.randomUUID().toString(),device(request)));
         cookie(response, token, request.isSecure(), 28800);
         return 204;
     }
     public synchronized void logout(HttpServletRequest request, HttpServletResponse response) {
-        sessions.remove(token(request)); cookie(response, "", request.isSecure(), 0);
+        if(authenticated(request)) sessions.remove(token(request)); cookie(response, "", request.isSecure(), 0);
     }
     public synchronized AccessContext.Actor actor(HttpServletRequest request) {
         if(!authenticated(request))return null;
@@ -115,7 +144,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         return users==null?new AccessContext.Actor("owner","owner",Set.of("ADMIN","EDITOR","READER"),0,true):users.active(s.userId(),s.revision());
     }
     public synchronized boolean recent(HttpServletRequest request) {
-        var s=sessions.get(token(request));return s!=null&&clock.instant().isBefore(s.verified().plusSeconds(300));
+        var s=sessions.get(token(request));return s!=null&&s.transport().equals(transport(request))&&clock.instant().isBefore(s.verified().plusSeconds(300));
     }
     public synchronized boolean reauthenticate(HttpServletRequest request,String password) {
         var a=actor(request);if(a==null||users==null)return false;
@@ -125,7 +154,7 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         namedAttempts.put(key,new Attempts(count.start(),count.count()+1));
         if(!users.verifies(a.id(),password)){users.audit(a.id(),a.id(),"REAUTH","DENIED");return false;}
         namedAttempts.remove(key);users.audit(a.id(),a.id(),"REAUTH","SUCCESS");
-        var s=sessions.get(token(request));sessions.put(token(request),new Session(s.created(),s.seen(),s.userId(),s.revision(),clock.instant()));return true;
+        var s=sessions.get(token(request));sessions.put(token(request),new Session(s.created(),s.seen(),s.userId(),s.revision(),clock.instant(),s.transport(),s.id(),s.device()));return true;
     }
     public synchronized void revokeAll(){sessions.clear();}
     /** MCP shares the same admission lock as local edits, restore and recovery. */
@@ -143,15 +172,21 @@ public class WorkspaceFilter extends OncePerRequestFilter {
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
         response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
-        if (!Set.of("127.0.0.1", "::1", "0:0:0:0:0:0:0:1").contains(request.getRemoteAddr())) { deny(response, 403, "Loopback connection required"); return; }
+        boolean remote = !Set.of("127.0.0.1", "::1", "0:0:0:0:0:0:0:1").contains(request.getRemoteAddr());
+        boolean homeRequest=home!=null && home.accepts(request);
+        if(remote && !homeRequest) { deny(response, 403, "Trusted home HTTPS connection required"); return; }
         String path = request.getRequestURI();
         if(path.contains("%")||path.contains(";")||path.contains("//")){deny(response,400,"Invalid workspace path");return;}
-        // Reject DNS rebinding hosts even if a caller supplies no Origin header.
-        if (!Set.of("localhost", "127.0.0.1", "[::1]", "::1").contains(request.getServerName())) { deny(response, 403, "Local workspace host required"); return; }
+        if(!homeRequest && (!Set.of("localhost", "127.0.0.1", "[::1]", "::1").contains(request.getServerName())
+                || request.isSecure())) { deny(response, 403, "Local workspace host required"); return; }
+        if(homeRequest && (path.startsWith("/api/banking") || path.startsWith("/api/bank-sandbox")
+                || path.startsWith("/bank/") || path.startsWith("/api/mcp")
+                || path.equals("/api/workspace/backup") || path.equals("/api/workspace/restore")
+                || path.startsWith("/api/workspace/operations"))) { deny(response,403,"Use the local workspace for this operation"); return; }
         String origin = request.getHeader("Origin");
         String fetchSite = request.getHeader("Sec-Fetch-Site");
         boolean callbackNavigation = path.equals("/bank/callback") && request.getMethod().equals("GET") && "navigate".equals(request.getHeader("Sec-Fetch-Mode")) && "document".equals(request.getHeader("Sec-Fetch-Dest"));
-        if ((origin != null && !allowedOrigin(origin, request)) || ("cross-site".equals(fetchSite) && !callbackNavigation)) { deny(response, 403, "Untrusted workspace origin"); return; }
+        if ((origin != null && !(homeRequest ? home.origin().equals(origin) : allowedOrigin(origin, request))) || ("cross-site".equals(fetchSite) && !callbackNavigation)) { deny(response, 403, "Untrusted workspace origin"); return; }
         if (path.equals("/health") && request.getMethod().equals("GET")) { chain.doFilter(request,response); return; }
         if (path.startsWith("/h2-console")) { deny(response, 404, "Not found"); return; }
         boolean safe = Set.of("GET", "HEAD").contains(request.getMethod());

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { workspacePost } from '../api/workspace';
 import { accessRequest,IdentityContext,type Identity } from '../api/access';
 
@@ -22,19 +23,33 @@ export default function WorkspaceGate({children}:{children:ReactNode}) {
     const restored=()=>{locked();setMessage('Recovery complete. Sign in with this installation’s owner password. Review restored people before enabling their accounts.');channel.current?.postMessage('locked');};
     window.addEventListener('workspace-restored',restored);
     if (typeof BroadcastChannel !== 'undefined') { channel.current=new BroadcastChannel('household-workspace'); channel.current.onmessage=event=>{if(event.data==='locked')locked();}; }
-    fetch('/api/workspace/status').then(async r=>{if(!r.ok)throw Error('Cannot reach the local workspace');const s=await r.json();setStatus(s);if(s.unlocked)await loadIdentity();}).catch(e=>setError(e.message));
+    const privateHome=window.location.protocol==='https:';
+    const lockOnHide=()=>{
+      if(!privateHome) return;
+      sessionStorage.setItem('home-privacy-lock','1');
+      flushSync(locked);
+      channel.current?.postMessage('locked');
+      void fetch('/api/workspace/lock',{method:'POST',headers:{'X-Workspace-Request':'1'},keepalive:true}).catch(()=>{});
+    };
+    const visibility=()=>{if(document.visibilityState==='hidden')lockOnHide();};
+    const restorePrivacy=()=>privateHome && sessionStorage.getItem('home-privacy-lock')==='1'
+      ? fetch('/api/workspace/lock',{method:'POST',headers:{'X-Workspace-Request':'1'}}).catch(()=>null)
+      : Promise.resolve(null);
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('pagehide',lockOnHide);
+    void restorePrivacy().then(()=>fetch('/api/workspace/status')).then(async r=>{if(!r.ok)throw Error('Cannot reach the local workspace');const s=await r.json();setStatus(s);if(s.unlocked)await loadIdentity();}).catch(e=>setError(e.message));
     // Recheck when returning to a tab; server sessions also expire after inactivity.
     const check=()=>{if(document.visibilityState==='visible')void fetch('/api/workspace/status').then(r=>r.ok?r.json():null).then(s=>{if(s&&!s.unlocked){channel.current?.postMessage('locked');locked();}}).catch(()=>{});};
     const interval=window.setInterval(check,15000);
     document.addEventListener('visibilitychange',check);
-    return ()=>{clearInterval(interval);channel.current?.close();channel.current=null;window.removeEventListener('workspace-locked',locked);window.removeEventListener('workspace-restored',restored);document.removeEventListener('visibilitychange',check);};
+    return ()=>{clearInterval(interval);channel.current?.close();channel.current=null;window.removeEventListener('workspace-locked',locked);window.removeEventListener('workspace-restored',restored);document.removeEventListener('visibilitychange',check);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',lockOnHide);};
   },[]);
   async function unlock(e:React.FormEvent) {
     e.preventDefault();setBusy(true);setError('');
     try {
       if(mode==='join'){await accessRequest('accept',{code,password,accepted});setMessage('Account accepted. Sign in with your invited username; an administrator can grant roles.');setMode('login');setCode('');return;}
       if(mode==='recover'){await accessRequest('recover',{username,code,password});setMessage('Password changed. Sign in again. Your recovery code was consumed.');setMode('login');setCode('');return;}
-      await workspacePost('unlock',{username,password});setPassword('');await loadIdentity();setStatus({configured:true,unlocked:true});setGeneration(n=>n+1);
+      await workspacePost('unlock',{username,password});sessionStorage.removeItem('home-privacy-lock');setPassword('');await loadIdentity();setStatus({configured:true,unlocked:true});setGeneration(n=>n+1);
     }
     catch(e){setError((e as Error).message);} finally{setPassword('');setBusy(false);}
   }

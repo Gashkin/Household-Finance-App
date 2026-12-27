@@ -56,8 +56,9 @@ try {
     if (Test-Path -LiteralPath $Output) { throw 'Choose an empty release destination.' }
     New-Item -ItemType Directory -Path $Output | Out-Null
     Copy-Item -LiteralPath 'backend\target\household-finance-backend-0.0.1-SNAPSHOT.jar' -Destination (Join-Path $Output 'app.jar')
-    foreach($file in @('Common.ps1','Install.ps1','Start.ps1','Readiness.ps1','Test-IdentityBoundary.ps1','Inspect-DeploymentHost.ps1','Remove-LocalData.ps1','Disable-Production.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $Output }
+    foreach($file in @('Common.ps1','Install.ps1','Start.ps1','Provision-HomeDevices.ps1','Readiness.ps1','Test-IdentityBoundary.ps1','Inspect-DeploymentHost.ps1','Remove-LocalData.ps1','Disable-Production.ps1')) { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $Output }
     Copy-Item -LiteralPath 'product\stories\local-finance-instance.md' -Destination (Join-Path $Output 'Operating-guide.md')
+    Copy-Item -LiteralPath 'product\stories\home-device-access.md' -Destination (Join-Path $Output 'Home-device-guide.md')
     # The dedicated MCP listener uses the JDK HTTP server, including when Spring
     # inspects its disabled-by-default bean. Keep it in the bundled runtime.
     & (Join-Path $env:JAVA_HOME 'bin\jlink.exe') --add-modules java.se,jdk.httpserver,jdk.crypto.ec,jdk.unsupported,jdk.charsets --strip-debug --no-header-files --no-man-pages --output (Join-Path $Output 'runtime')

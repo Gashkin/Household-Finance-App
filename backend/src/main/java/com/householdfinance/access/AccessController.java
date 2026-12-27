@@ -30,6 +30,10 @@ public class AccessController {
         "canRead",a.reads(),"canEdit",a.edits(),"scope","LIMITED_OR_UNCERTAIN",
         "modules",WorkspaceModules.navigation(a));
   }
+  @GetMapping("/devices") public List<WorkspaceFilter.DeviceSession> devices(HttpServletRequest r){return sessions.devices(r);}
+  @DeleteMapping("/devices/{id}") public ResponseEntity<Void> revokeDevice(@PathVariable("id")String id,HttpServletRequest r){
+    return ResponseEntity.status(sessions.revokeDevice(r,id)?204:404).build();
+  }
   @GetMapping("/users") public List<AccessService.User> users(){return access.users();}
   @GetMapping("/audit") public List<Map<String,Object>> audit(){return access.audit();}
   @PostMapping("/invitations") public AccessService.Invitation invite(HttpServletRequest r)throws IOException{return access.invite(body(r,Invite.class).username());}

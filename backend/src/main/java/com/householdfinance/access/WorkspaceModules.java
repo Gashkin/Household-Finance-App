@@ -123,6 +123,8 @@ public final class WorkspaceModules {
   }
 
   public static boolean permits(String path, String method, Actor actor) {
+    if (path.equals("/api/access/devices")) return actor != null && readMethod(method);
+    if (path.matches("/api/access/devices/[0-9a-f-]{36}")) return actor != null && "DELETE".equals(method);
     if (REPORT_PATHS.contains(path)) return actor != null && actor.reads() && readMethod(method);
     var access = apiAccess(path);
     // These existing POST calculations read permitted evidence without saving changes.
