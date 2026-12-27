@@ -292,6 +292,19 @@ try {
     $aibCurrent=@($afterAibImport.accounts | Where-Object {$_.id -eq $aibAccount.id}) | Select-Object -First 1
     $aibClosing=@{revision=$aibCurrent.revision;statementEuro=$aibPreview.statementBalanceEuro;source='Synthetic AIB closing balance';commit=$true;acceptAdjustment=$false}
     Invoke-RestMethod "${baseUrl}/api/ledger/accounts/$($aibAccount.id)/reconcile?asOf=$today" -Method POST -Headers @{'X-Workspace-Request'='1'} -ContentType 'application/json' -Body ($aibClosing | ConvertTo-Json) -WebSession $session | Out-Null
+    # Exercise actual Windows current-user DPAPI and the packaged scheduled-backup journey.
+    $headers=@{'X-Workspace-Request'='1'}
+    Invoke-WebRequest "${baseUrl}/api/access/reauth" -Method POST -Headers $headers -ContentType 'application/json' -Body '{"password":"synthetic-install-password"}' -WebSession $session -UseBasicParsing | Out-Null
+    $settings=@{password='synthetic-recovery-passphrase';retentionDays=30;time='02:00'} | ConvertTo-Json
+    $configured=Invoke-RestMethod "${baseUrl}/api/workspace/operations/configure" -Method POST -Headers $headers -ContentType 'application/json' -Body $settings -WebSession $session
+    if(-not $configured.enabled){throw 'Scheduled backup configuration failed.'}
+    $scheduled=Invoke-RestMethod "${baseUrl}/api/workspace/operations/run" -Method POST -Headers $headers -ContentType 'application/json' -Body '{}' -WebSession $session
+    if($scheduled.result -ne 'VERIFIED' -or @($scheduled.files).Count -ne 1){throw 'Scheduled backup verification failed.'}
+    $verification=@{name=$scheduled.files[0].name;password='synthetic-recovery-passphrase'} | ConvertTo-Json
+    $checked=Invoke-RestMethod "${baseUrl}/api/workspace/operations/verify" -Method POST -Headers $headers -ContentType 'application/json' -Body $verification -WebSession $session
+    if(-not $checked.verified){throw 'Scheduled archive did not verify.'}
+    $disabled=Invoke-RestMethod "${baseUrl}/api/workspace/operations/disable" -Method POST -Headers $headers -ContentType 'application/json' -Body '{}' -WebSession $session
+    if($disabled.enabled){throw 'Scheduled backup was not disabled.'}
     $backupFile=Join-Path $instance 'synthetic.hfb'
     Invoke-WebRequest "${baseUrl}/api/workspace/backup" -Method POST -Headers @{'X-Workspace-Request'='1'} -ContentType 'application/json' -Body '{"password":"synthetic-recovery-passphrase"}' -WebSession $session -UseBasicParsing -OutFile $backupFile | Out-Null
     $bytes=[IO.File]::ReadAllBytes($backupFile)

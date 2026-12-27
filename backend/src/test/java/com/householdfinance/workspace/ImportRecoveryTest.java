@@ -55,6 +55,12 @@ class ImportRecoveryTest {
       var service = app.getBean(LedgerService.class);
       assertThrows(IllegalArgumentException.class, () -> service.approve(account,id,approval));
       assertEquals("DUPLICATE",service.preview(account,input).proposals().getFirst().disposition());
+      var backups=app.getBean(WorkspaceBackupService.class);
+      long prior=service.imports(account).getFirst().backupCount();
+      assertThrows(IllegalStateException.class,()->backups.exportScheduled(password,bytes->{
+        throw new IllegalStateException("Synthetic publication failure");
+      }));
+      assertEquals(prior,service.imports(account).getFirst().backupCount());
       archive = app.getBean(WorkspaceBackupService.class).exportBackup(password);
       assertEquals(1,service.imports(account).getFirst().backupCount());
     }

@@ -64,6 +64,17 @@ class WorkspaceSecurityTest {
         jdbc.update("INSERT INTO MIGRATION_ARTIFACTS(IMPORT_ID,ARTIFACT_TYPE,CREATED_AT,PAYLOAD) VALUES('next','report',CURRENT_TIMESTAMP,'new')");
         assertEquals(2L,backups.counts().get("MIGRATION_ARTIFACTS"));
     }
+    @Test void backupVerificationIsReadOnlyAndRejectsTampering() throws Exception {
+        seed();
+        var before=backups.counts();
+        String password="separate-synthetic-backup-passphrase";
+        byte[] archive=backups.exportBackup(password);
+        assertFalse(backups.verifyCurrent(archive,password).isEmpty());
+        assertThrows(IllegalArgumentException.class,()->backups.verifyCurrent(archive,"incorrect synthetic passphrase"));
+        byte[] damaged=archive.clone();damaged[damaged.length-1]^=1;
+        assertThrows(IllegalArgumentException.class,()->backups.verifyCurrent(damaged,password));
+        assertEquals(before,backups.counts());
+    }
     @Test void legacyColumnOrderRecoversByIdentityAndUnknownColumnsAreRejected() throws Exception {
         seed();
         String password="separate-synthetic-backup-passphrase";
