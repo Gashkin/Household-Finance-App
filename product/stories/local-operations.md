@@ -8,7 +8,7 @@ The Windows launcher places operations state and scheduled archives under the pr
 
 Daily scheduling runs only while the application is open. The next launch catches up a missed run. A powered-off computer cannot back up. Interactive startup remains the default because a privileged service would add another identity and access boundary. Keep an encrypted copy on an independent device and the passphrase separately. Copy using Save encrypted copy. Manual downloads and external copies are never pruned by the scheduler.
 
-Retention defaults to 30 days and can be set to 1–365 days. Only previously registered, unchanged scheduled files are eligible for deletion after a new backup verifies. Changed or missing files are skipped safely. A failed backup leaves earlier copies in place. Interrupted publication can leave an unregistered encrypted file, which is never deleted automatically.
+Retention defaults to 30 days and can be set to 1–365 days. Only previously registered, unchanged scheduled files are eligible for deletion after a new backup verifies. Changed or missing files are skipped safely. A failed backup leaves earlier copies in place. Pruning first moves a candidate to a unique private name and checks its digest there. A file changed during pruning is preserved under its quarantine name. The original pathname is never deleted or overwritten by pruning. Interrupted publication can leave an unregistered encrypted file, which is never deleted automatically. The registry is bounded. Forget entry removes its registration without deleting the encrypted file if space is needed.
 
 ## Recovery
 

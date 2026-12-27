@@ -32,6 +32,9 @@ public class OperationsController {
     }
     @PostMapping("/disable") public LocalOperations.Status disable(){operations.disable();return operations.status();}
     @PostMapping("/run") public LocalOperations.Status run(){operations.runNow();return operations.status();}
+    @PostMapping("/forget") public LocalOperations.Status forget(HttpServletRequest request) throws IOException {
+        operations.forget(read(request,4096).name());return operations.status();
+    }
     @PostMapping("/download") public ResponseEntity<byte[]> download(HttpServletRequest request) throws IOException {
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM).header("Content-Disposition","attachment; filename=scheduled-backup.hfb")
             .body(operations.download(read(request,4096).name()));

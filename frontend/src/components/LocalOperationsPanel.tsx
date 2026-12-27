@@ -71,7 +71,8 @@ export default function LocalOperationsPanel() {
     <button disabled={busy||!status?.enabled} onClick={()=>perform(async()=>{await action('disable');setMessage('Schedule disabled and protected passphrase removed.');})}>Disable schedule</button>
     {status?.files.map(f=><article key={f.name}><p>{f.created} · {f.name}</p>
       <button disabled={busy} onClick={()=>perform(async()=>{const r=await workspacePost('operations/download',{name:f.name});save(await r.blob(),f.name);})}>Save encrypted copy</button>
-      <button disabled={busy||password.length<16} onClick={()=>perform(()=>verify(f.name))}>Verify with passphrase</button></article>)}
+      <button disabled={busy||password.length<16} onClick={()=>perform(()=>verify(f.name))}>Verify with passphrase</button>
+      <button disabled={busy} onClick={()=>perform(async()=>{await action('forget',{name:f.name});setMessage('Entry forgotten. The encrypted file was left in place.');})}>Forget entry (keep file)</button></article>)}
     <label>Verify an external backup<input type="file" accept=".hfb" onChange={e=>setFile(e.target.files?.[0]??null)}/></label>
     <button disabled={busy||!file||password.length<16} onClick={()=>perform(()=>verify())}>Verify file</button>
     <button disabled={busy} onClick={()=>perform(async()=>{const r=await workspacePost('operations/support',{});save(await r.blob(),'household-support.json');})}>Export redacted support diagnostics</button>

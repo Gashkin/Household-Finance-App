@@ -63,7 +63,7 @@ public class LocalOperations {
     private Instant now(){return clock.instant();}
     private static final Set<String> EVENT_CODES=Set.of("STARTED","STOPPED","PREVIOUS_UNCLEAN_SHUTDOWN",
             "STORAGE_UNAVAILABLE","PREVIOUS_STARTUP_FAILED","BACKUP_CONFIGURED","BACKUP_DISABLED","BACKUP_VERIFIED","BACKUP_FAILED",
-            "BACKUP_AUTHORIZATION_REVOKED","RETENTION_SKIPPED");
+            "BACKUP_AUTHORIZATION_REVOKED","RETENTION_SKIPPED","BACKUP_FORGOTTEN");
     private void event(String code) {
         events.addLast(new Event(code,now().toString(),UUID.randomUUID().toString()));
         while(events.size()>200)events.removeFirst();
@@ -125,13 +125,23 @@ public class LocalOperations {
             Files.move(temp,dest,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         } finally {Files.deleteIfExists(temp);}
     }
-    private void save() throws IOException {write("operations.json",json.writeValueAsBytes(state));}
+    private static final int MAX_REGISTERED=1001, MAX_STATE_BYTES=256*1024;
+    private void save() throws IOException {
+        byte[] bytes=json.writeValueAsBytes(state);
+        if(state.files.size()>MAX_REGISTERED || bytes.length>MAX_STATE_BYTES)
+            throw new IOException("Backup registry is full");
+        write("operations.json",bytes);
+    }
     @EventListener(ApplicationReadyEvent.class)
     public synchronized void started() {
         startup="HEALTHY";ready=true;
         if(root!=null)try {
             Path config=file("operations.json");
-            if(Files.exists(config,NOFOLLOW_LINKS))state=json.readValue(read(config,256*1024),State.class);
+            if(Files.exists(config,NOFOLLOW_LINKS)) {
+                state=json.readValue(read(config,MAX_STATE_BYTES),State.class);
+                if(state==null || state.files==null || state.files.size()>MAX_REGISTERED)
+                    throw new IOException("Invalid backup registry");
+            }
             Path audit=file("operations-audit.json");
             if(Files.exists(audit,NOFOLLOW_LINKS)) {
                 Event[] prior=json.readValue(read(audit,128*1024),Event[].class);
@@ -205,6 +215,38 @@ public class LocalOperations {
             .orElseThrow(()->new IllegalArgumentException("Unknown backup"));
         try{return owned(entry);}catch(IOException e){throw new IllegalArgumentException("Backup is missing or changed");}
     }
+    /** Remove only the registry entry. The encrypted file is deliberately left untouched. */
+    public synchronized void forget(String name) {
+        custodian();
+        var entry=state.files.stream().filter(f->f.name().equals(name)).findFirst()
+            .orElseThrow(()->new IllegalArgumentException("Unknown backup"));
+        int index=state.files.indexOf(entry);
+        state.files.remove(index);
+        String oldResult=state.result,oldDue=state.nextDue;
+        if("REGISTRY_FULL".equals(state.result)) {
+            state.result="CONFIGURED";if(state.enabled)state.nextDue=now().toString();
+        }
+        try{save();}catch(IOException e){state.files.add(index,entry);state.result=oldResult;state.nextDue=oldDue;throw new IllegalStateException("Cannot save backup settings");}
+        event("BACKUP_FORGOTTEN");
+    }
+    void moveToQuarantine(Path source,Path quarantine) throws IOException {
+        Files.move(source,quarantine,StandardCopyOption.ATOMIC_MOVE);
+    }
+    /** Move to a unique private name before checking content. Never delete the original pathname. */
+    private void prune(ArchiveFile entry) throws IOException {
+        if(!entry.name().matches("scheduled-[0-9a-f-]{36}\\.hfb"))throw new IOException("Invalid registry");
+        Path source=file(entry.name());
+        if(!Files.exists(source,NOFOLLOW_LINKS))return;
+        // Avoid moving a file already known to have changed.
+        owned(entry);
+        Path quarantine=file("quarantine-"+UUID.randomUUID());
+        moveToQuarantine(source,quarantine);
+        byte[] bytes=read(quarantine,BackupCrypto.MAX_BYTES);
+        // If a concurrent replacement was moved, preserve it under the private quarantine name.
+        // Never restore over the original path and never delete unverified content.
+        if(!digest(bytes).equals(entry.sha256()))throw new IOException("Backup changed");
+        Files.delete(quarantine);
+    }
     public synchronized void verify(String name,String password) {
         custodian();backups.verifyCurrent(download(name),password);event("BACKUP_VERIFIED");
     }
@@ -220,6 +262,11 @@ public class LocalOperations {
     }
     private void run() {
         if(!ready||!state.enabled)throw new IllegalArgumentException("Scheduled backups are disabled");
+        if(state.files.size()>=MAX_REGISTERED) {
+            state.result="REGISTRY_FULL";state.nextDue=null;
+            try{save();}catch(IOException ignored){}
+            throw new IllegalArgumentException("Backup registry is full. Forget an old entry to continue.");
+        }
         var actor=users.active("owner",state.ownerRevision);
         if(actor==null||!actor.custodian()) {
             state.enabled=false;state.protectedPassword=null;state.nextDue=null;state.result="AUTHORIZATION_REVOKED";
@@ -249,8 +296,7 @@ public class LocalOperations {
             for(var entry:List.copyOf(state.files)) {
                 if(entry.name().equals(name)||!Instant.parse(entry.created()).isBefore(cutoff))continue;
                 try {
-                    Path p=file(entry.name());
-                    if(Files.exists(p,NOFOLLOW_LINKS)){owned(entry);Files.delete(p);}
+                    prune(entry);
                     state.files.remove(entry);
                 }catch(Exception e){event("RETENTION_SKIPPED");}
             }
@@ -264,6 +310,6 @@ public class LocalOperations {
     public synchronized Map<String,Object> support() {
         custodian();
         return Map.of("version",version,"startup",startup,"events",List.copyOf(events),
-                "backupState",Set.of("NOT_CONFIGURED","CONFIGURED","DISABLED","VERIFIED","BACKUP_FAILED","AUTHORIZATION_REVOKED").contains(Objects.toString(state.result,""))?state.result:"UNKNOWN","generatedAt",now().toString());
+                "backupState",Set.of("NOT_CONFIGURED","CONFIGURED","DISABLED","VERIFIED","BACKUP_FAILED","AUTHORIZATION_REVOKED","REGISTRY_FULL").contains(Objects.toString(state.result,""))?state.result:"UNKNOWN","generatedAt",now().toString());
     }
 }
