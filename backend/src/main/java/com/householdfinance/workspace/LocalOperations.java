@@ -74,7 +74,9 @@ public class LocalOperations {
             if(Files.exists(x,NOFOLLOW_LINKS)) {
                 var a=Files.readAttributes(x,BasicFileAttributes.class,NOFOLLOW_LINKS);
                 if(a.isSymbolicLink()||a.isOther()||!x.toRealPath().equals(x))
-                    throw new IOException("Links are not supported");
+                    throw new IOException("Links are not supported ("+(x.getParent()==null?"root":"ancestor")
+                            +", symbolic="+a.isSymbolicLink()+", other="+a.isOther()
+                            +", canonical="+x.toRealPath().equals(x)+")");
             }
         }
     }

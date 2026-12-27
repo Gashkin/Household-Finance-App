@@ -51,6 +51,7 @@ class LocalOperationsTest {
         ops.started();return ops;
     }
     @BeforeEach void setup() throws Exception {
+        temp=temp.toRealPath();
         Path directory=temp.resolve("operations");
         if(directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
             Files.createDirectory(directory,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
