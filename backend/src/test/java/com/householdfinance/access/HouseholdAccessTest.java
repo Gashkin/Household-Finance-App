@@ -52,7 +52,10 @@ class HouseholdAccessTest {
     r.header("X-Workspace-Request","1");if(cookie!=null)r.cookie(cookie);if(body!=null)r.contentType("application/json").content(json.writeValueAsBytes(body));return r;
   }
   JsonNode invoke(String method,String path,Cookie cookie,Object body,int status)throws Exception{
-    var r=mvc.perform(send(method,path,cookie,body)).andExpect(status().is(status)).andReturn().getResponse();return r.getContentAsByteArray().length==0?json.nullNode():json.readTree(r.getContentAsByteArray());
+    var r=mvc.perform(send(method,path,cookie,body)).andExpect(status().is(status)).andReturn().getResponse();
+    if(r.getContentAsByteArray().length==0)return json.nullNode();
+    if(r.getContentType()==null || !r.getContentType().contains("json"))return json.getNodeFactory().textNode(r.getContentAsString());
+    return json.readTree(r.getContentAsByteArray());
   }
   Cookie login(String username,String password)throws Exception{
     var response=mvc.perform(send("POST","/api/workspace/unlock",null,Map.of("username",username,"password",password))).andExpect(status().isNoContent()).andReturn().getResponse();
