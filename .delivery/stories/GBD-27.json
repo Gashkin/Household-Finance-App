@@ -1,0 +1,49 @@
+{
+  "work_id": "GBD-27",
+  "page_id": "41ad3419-fef0-8127-9e03-f9caa452dbbc",
+  "branch": "story/27-delivery",
+  "artifacts": [
+    {
+      "path": "backend/src/main/java/com/householdfinance/workspace/LocalOperations.java",
+      "contains": [
+        "class LocalOperations",
+        "RETENTION_SKIPPED",
+        "AUTHORIZATION_REVOKED"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/workspace/LocalSecretProtector.java",
+      "contains": [
+        "DataProtectionScope",
+        "CurrentUser"
+      ]
+    },
+    {
+      "path": "backend/src/main/java/com/householdfinance/workspace/WorkspaceBackupService.java",
+      "contains": [
+        "verifyCurrent"
+      ]
+    },
+    {
+      "path": "frontend/src/components/LocalOperationsPanel.tsx",
+      "contains": [
+        "Enable or update daily backup",
+        "Export redacted support diagnostics"
+      ]
+    },
+    {
+      "path": "backend/src/test/java/com/householdfinance/workspace/LocalOperationsTest.java",
+      "contains": [
+        "optInCatchUpVerifyAndDisableAcrossRestart",
+        "failedBackupAndChangedFilesNeverPruneOldCopies"
+      ]
+    },
+    {
+      "path": "product/stories/local-operations.md",
+      "contains": [
+        "GBD-27",
+        "Recovery"
+      ]
+    }
+  ]
+}

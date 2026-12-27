@@ -184,21 +184,15 @@ public class WorkspaceBackupService {
         try { return BackupCrypto.encrypt(plain,password); }
         finally { Arrays.fill(plain,(byte)0); }
     }
-    @Transactional(isolation=Isolation.SERIALIZABLE, rollbackFor=Exception.class)
-    public Map<String, Long> restore(byte[] envelope, String password, String confirmation) {
-        com.householdfinance.access.AccessContext.requireCustodian();
-        guardPlanMutation();
-        if (!"RESTORE INTO EMPTY WORKSPACE".equals(confirmation)) throw new IllegalArgumentException("Explicit restore confirmation is required");
-        checkSchema();
-        if (counts().values().stream().anyMatch(n -> n != 0)) throw new IllegalArgumentException("Restore requires an empty workspace; existing records were kept");
-        byte[] plain = BackupCrypto.decrypt(envelope,password);
-        Archive archive;
-        try { archive = json.readValue(plain,Archive.class); }
-        catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
-        finally { Arrays.fill(plain,(byte)0); }
-        if (archive == null || archive.createdAt() == null || archive.tables() == null)
-            throw new IllegalArgumentException("Incomplete or unsupported backup");
-        List<String> restoreTables = switch (archive.version()) {
+    /** Keep retained-source backup receipts transactional until the encrypted file is published.
+     * A failed publication rolls back the receipt. An interrupted commit may leave an unregistered
+     * encrypted file, which retention deliberately never removes. */
+    @Transactional(isolation=Isolation.SERIALIZABLE)
+    public void exportScheduled(String password, java.util.function.Consumer<byte[]> publish) {
+        publish.accept(exportBackup(password));
+    }
+    private List<String> archiveTables(int version) {
+        return switch (version) {
             case 1 -> V1_TABLES;
             case 2 -> V2_TABLES;
             case 3 -> V3_TABLES;
@@ -216,17 +210,69 @@ public class WorkspaceBackupService {
             case CURRENT_FORMAT -> ALL_TABLES;
             default -> throw new IllegalArgumentException("Incomplete or unsupported backup");
         };
+    }
+    private List<String> expectedColumns(int version,String table) {
+        var expected=columns(table);
+        if(version<10 && table.equals("LEDGER_ENTRIES"))
+            expected=expected.stream().filter(c -> !Set.of("ALLOCATIONS","ALLOCATION_REVISION").contains(c)).toList();
+        if(version<7 && table.equals("LEDGER_ENTRIES"))
+            expected=expected.stream().filter(c -> !Set.of("CATEGORY_ID","REVIEW_STATE","LINKED_ENTRY_ID","LINK_TYPE").contains(c)).toList();
+        if(version<5)expected=expected.stream().filter(c -> !Set.of("OWNER_ID","SHARED","ACTOR_ID","SCOPE_REFS").contains(c)).toList();
+        return expected;
+    }
+    /** Authenticate and check a supported archive manifest without changing the workspace. */
+    @Transactional(readOnly=true)
+    public Map<String, Long> verifyCurrent(byte[] envelope, String password) {
+        com.householdfinance.access.AccessContext.requireCustodian();
+        checkSchema();
+        byte[] plain=BackupCrypto.decrypt(envelope,password);
+        try {
+            Archive archive=json.readValue(plain,Archive.class);
+            if(archive==null || archive.createdAt()==null || archive.tables()==null)
+                throw new IllegalArgumentException("Unsupported backup manifest");
+            List<String> tables=archiveTables(archive.version());
+            if(!archive.tables().keySet().equals(new HashSet<>(tables)))
+                throw new IllegalArgumentException("Unsupported backup manifest");
+            Instant.parse(archive.createdAt());
+            Map<String,Long> counts=new LinkedHashMap<>();
+            for(String table:tables) {
+                TableData data=archive.tables().get(table);
+                List<String> expected=expectedColumns(archive.version(),table);
+                if(data==null || data.columns()==null || data.columns().size()!=expected.size()
+                        || !new HashSet<>(data.columns()).equals(new HashSet<>(expected))
+                        || data.rows()==null || data.rows().size()>50_000
+                        || data.rows().stream().anyMatch(r->r==null || r.size()!=expected.size()))
+                    throw new IllegalArgumentException("Backup schema mismatch");
+                counts.put(table,(long)data.rows().size());
+            }
+            return counts;
+        } catch (java.io.IOException | java.time.DateTimeException e) {
+            throw new IllegalArgumentException("Invalid backup manifest");
+        } finally { Arrays.fill(plain,(byte)0); }
+    }
+
+    @Transactional(isolation=Isolation.SERIALIZABLE, rollbackFor=Exception.class)
+    public Map<String, Long> restore(byte[] envelope, String password, String confirmation) {
+        com.householdfinance.access.AccessContext.requireCustodian();
+        guardPlanMutation();
+        if (!"RESTORE INTO EMPTY WORKSPACE".equals(confirmation)) throw new IllegalArgumentException("Explicit restore confirmation is required");
+        checkSchema();
+        if (counts().values().stream().anyMatch(n -> n != 0)) throw new IllegalArgumentException("Restore requires an empty workspace; existing records were kept");
+        byte[] plain = BackupCrypto.decrypt(envelope,password);
+        Archive archive;
+        try { archive = json.readValue(plain,Archive.class); }
+        catch (Exception e) { throw new IllegalArgumentException("Invalid backup contents"); }
+        finally { Arrays.fill(plain,(byte)0); }
+        if (archive == null || archive.createdAt() == null || archive.tables() == null)
+            throw new IllegalArgumentException("Incomplete or unsupported backup");
+        List<String> restoreTables = archiveTables(archive.version());
         if (!archive.tables().keySet().equals(new HashSet<>(restoreTables))) throw new IllegalArgumentException("Incomplete or unsupported backup");
         var currentOwner=jdbc.queryForList("SELECT CREDENTIAL FROM HOUSEHOLD_USERS WHERE ID='owner'");
         try { Instant.parse(archive.createdAt()); } catch (Exception e) { throw new IllegalArgumentException("Invalid backup timestamp"); }
         // Validate the entire manifest before the first insert. A later constraint error rolls back all tables.
         for (String table : restoreTables) {
             TableData data = archive.tables().get(table);
-            var expected=columns(table);
-            if(archive.version()<10 && table.equals("LEDGER_ENTRIES"))
-                expected=expected.stream().filter(c -> !Set.of("ALLOCATIONS","ALLOCATION_REVISION").contains(c)).toList();
-            if(archive.version()<7 && table.equals("LEDGER_ENTRIES"))expected=expected.stream().filter(c -> !Set.of("CATEGORY_ID","REVIEW_STATE","LINKED_ENTRY_ID","LINK_TYPE").contains(c)).toList();
-            if(archive.version()<5)expected=expected.stream().filter(c -> !Set.of("OWNER_ID","SHARED","ACTOR_ID","SCOPE_REFS").contains(c)).toList();
+            var expected=expectedColumns(archive.version(),table);
             if (data==null || data.columns()==null || data.columns().size()!=expected.size()
                 || !new HashSet<>(expected).equals(new HashSet<>(data.columns()))
                 || data.rows()==null || data.rows().size()>50_000) throw new IllegalArgumentException("Backup schema mismatch");

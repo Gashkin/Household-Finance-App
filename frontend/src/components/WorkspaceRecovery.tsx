@@ -1,4 +1,5 @@
 import { useEffect,useState } from 'react';
+import LocalOperationsPanel from './LocalOperationsPanel';
 import { workspacePost } from '../api/workspace';
 
 export default function WorkspaceRecovery(){
@@ -37,5 +38,6 @@ export default function WorkspaceRecovery(){
     <button disabled={busy||!empty||!file||!confirmed||password.length<16} onClick={restore}>Restore backup</button>
     {busy&&<p role="status">Protecting your records…</p>}{message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
     <p>There is no passphrase reset for backups. Account recovery codes cannot decrypt an archive. Keep a copy away from this device. Local database files rely on your operating system account and full-disk encryption; network access remains disabled.</p>
+    <LocalOperationsPanel />
   </section>;
 }

@@ -18,6 +18,8 @@ try {
     Assert-PrivatePath $data
     # Override inherited development settings; no sandbox or model/network exposure in the release.
     $env:BANK_SANDBOX_ENABLED='false'; $env:BANK_PRODUCTION_ENABLED='false'; $env:BANK_PRODUCTION_READINESS='false'; $env:EVIDENCE_AI_ENABLED='false'
+    $env:WORKSPACE_OPERATIONS_DIR=Join-Path $data 'operations'
+    $env:WORKSPACE_RELEASE=$manifest.commit
     $env:SERVER_ADDRESS='127.0.0.1'; $env:SERVER_PORT=[string]$Port; $env:WORKSPACE_ORIGINS="http://127.0.0.1:$Port"
     $env:WORKSPACE_PASSWORD=Get-PlainSecret $config.Password
     $env:SPRING_DATASOURCE_URL='jdbc:h2:file:' + (Join-Path $data 'household-finance').Replace('\','/') + ';WRITE_DELAY=0'
@@ -37,9 +39,13 @@ try {
     Set-Location $root
     # Foreground process: closing this window stops the local instance. No background sync/service.
     Write-Host "Open http://127.0.0.1:$Port in your browser. Keep this window open; Ctrl+C stops the instance."
+    # A marker survives a failure before Spring can initialize its diagnostics.
+    $launchMarker=Join-Path $data 'launch-pending'
+    if(Test-Path -LiteralPath $launchMarker) { Assert-PrivatePath $launchMarker; $env:WORKSPACE_PREVIOUS_START_FAILED='true' }
+    [IO.File]::WriteAllText($launchMarker,'pending')
     & (Join-Path $PSScriptRoot 'runtime\bin\java.exe') -jar (Join-Path $PSScriptRoot 'app.jar') '--spring.flyway.ignore-migration-patterns=' '--workbook.import.enabled=false'
     if ($LASTEXITCODE -ne 0) { throw 'Application stopped with an error. Keep the data directory; follow the recovery guide.' }
 } finally {
-    foreach ($name in @('WORKSPACE_PASSWORD','BANK_PRODUCTION_APP_ID','BANK_PRODUCTION_KEY_PATH','BANK_PRODUCTION_CALLBACK','BANK_PRODUCTION_STORE_PATH','BANK_PRODUCTION_STORAGE_KEY','BANK_PRODUCTION_ENABLED','BANK_PRODUCTION_READINESS','SPRING_DATASOURCE_URL')) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
+    foreach ($name in @('WORKSPACE_PASSWORD','BANK_PRODUCTION_APP_ID','BANK_PRODUCTION_KEY_PATH','BANK_PRODUCTION_CALLBACK','BANK_PRODUCTION_STORE_PATH','BANK_PRODUCTION_STORAGE_KEY','BANK_PRODUCTION_ENABLED','BANK_PRODUCTION_READINESS','SPRING_DATASOURCE_URL','WORKSPACE_OPERATIONS_DIR','WORKSPACE_RELEASE','WORKSPACE_PREVIOUS_START_FAILED')) { [Environment]::SetEnvironmentVariable($name,$null,'Process') }
     $mutex.ReleaseMutex(); $mutex.Dispose()
 }
