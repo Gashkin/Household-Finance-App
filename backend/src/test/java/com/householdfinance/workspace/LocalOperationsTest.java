@@ -45,7 +45,25 @@ class LocalOperationsTest {
                 Clock.fixed(instant,ZoneOffset.UTC),ZoneOffset.UTC,"UNKNOWN");
         ops.started();return ops;
     }
-    @BeforeEach void setup() { AccessContext.enter(owner); }
+    @BeforeEach void setup() throws Exception {
+        Path directory=temp.resolve("operations");
+        if(directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.createDirectory(directory,java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectory(directory);
+            var view=Files.getFileAttributeView(directory,java.nio.file.attribute.AclFileAttributeView.class);
+            if(view!=null) {
+                var entry=java.nio.file.attribute.AclEntry.newBuilder()
+                    .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(Files.getOwner(directory))
+                    .setPermissions(EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
+                    .setFlags(java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT,
+                              java.nio.file.attribute.AclEntryFlag.FILE_INHERIT).build();
+                view.setAcl(List.of(entry));
+            }
+        }
+        AccessContext.enter(owner);
+    }
     @AfterEach void clear(){AccessContext.clear();}
     @Test void optInCatchUpVerifyAndDisableAcrossRestart() throws Exception {
         var start=Instant.parse("2026-01-01T10:00:00Z");
