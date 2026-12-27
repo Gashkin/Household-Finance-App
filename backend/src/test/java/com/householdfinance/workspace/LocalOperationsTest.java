@@ -43,6 +43,11 @@ class LocalOperationsTest {
     private LocalOperations open(Instant instant) {
         var ops=new LocalOperations(backups,users,secrets,json,temp.resolve("operations"),
                 Clock.fixed(instant,ZoneOffset.UTC),ZoneOffset.UTC,"UNKNOWN");
+        try {
+            ops.directory();
+            ops.write("probe",new byte[]{1});
+            Files.delete(temp.resolve("operations/probe"));
+        } catch(Exception e) {throw new AssertionError("Synthetic operations storage probe failed",e);}
         ops.started();return ops;
     }
     @BeforeEach void setup() throws Exception {
@@ -52,15 +57,17 @@ class LocalOperationsTest {
                     java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")));
         } else {
             Files.createDirectory(directory);
-            var view=Files.getFileAttributeView(directory,java.nio.file.attribute.AclFileAttributeView.class);
-            if(view!=null) {
-                var entry=java.nio.file.attribute.AclEntry.newBuilder()
-                    .setType(java.nio.file.attribute.AclEntryType.ALLOW).setPrincipal(Files.getOwner(directory))
-                    .setPermissions(EnumSet.allOf(java.nio.file.attribute.AclEntryPermission.class))
-                    .setFlags(java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT,
-                              java.nio.file.attribute.AclEntryFlag.FILE_INHERIT).build();
-                view.setAcl(List.of(entry));
-            }
+            Path repo=Path.of("").toAbsolutePath();
+            while(repo!=null&&!Files.exists(repo.resolve("windows/Common.ps1")))repo=repo.getParent();
+            if(repo==null)throw new IllegalStateException("Repository root not found");
+            var ps=new ProcessBuilder("powershell.exe","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass",
+                    "-Command","$ErrorActionPreference='Stop'; . (Join-Path $env:GBD_TEST_REPO 'windows/Common.ps1'); Set-PrivatePath $env:GBD_TEST_DIRECTORY $true");
+            ps.environment().put("GBD_TEST_REPO",repo.toString());
+            ps.environment().put("GBD_TEST_DIRECTORY",directory.toString());
+            ps.redirectErrorStream(true);
+            var process=ps.start();
+            String output=new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            if(process.waitFor()!=0)throw new IllegalStateException("Synthetic ACL setup failed: "+output);
         }
         AccessContext.enter(owner);
     }

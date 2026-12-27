@@ -82,12 +82,13 @@ public class LocalOperations {
         var view=Files.getFileAttributeView(path,AclFileAttributeView.class,NOFOLLOW_LINKS);
         if(view!=null) {
             var owner=Files.getOwner(root,NOFOLLOW_LINKS);
-            if(!Files.getOwner(path,NOFOLLOW_LINKS).equals(owner)
-                    || view.getAcl().stream().anyMatch(a->a.type()==AclEntryType.ALLOW && !a.principal().equals(owner)))
-                throw new IOException("Operations files must have owner-only permissions");
+            if(!Files.getOwner(path,NOFOLLOW_LINKS).equals(owner))
+                throw new IOException("Operations file owner differs from directory owner");
+            if(view.getAcl().stream().anyMatch(a->a.type()==AclEntryType.ALLOW && !a.principal().equals(owner)))
+                throw new IOException("Operations file ACL allows another principal");
         }
     }
-    private void directory() throws IOException {
+    void directory() throws IOException {
         if(root==null)throw new IOException("Local operations directory is not configured");
         safePath(root);
         if(!Files.exists(root,NOFOLLOW_LINKS)) {
@@ -115,7 +116,7 @@ public class LocalOperations {
             byte[] b=in.readNBytes(limit+1);if(b.length>limit)throw new IOException("File too large");return b;
         }
     }
-    private void write(String name,byte[] bytes) throws IOException {
+    void write(String name,byte[] bytes) throws IOException {
         Path dest=file(name), temp=file("tmp-"+UUID.randomUUID());
         try {
             Files.write(temp,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,NOFOLLOW_LINKS);
