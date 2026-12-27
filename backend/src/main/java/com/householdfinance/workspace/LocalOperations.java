@@ -80,6 +80,15 @@ public class LocalOperations {
             }
         }
     }
+    // Windows may assign the Administrators group as the default owner for newly
+    // created files in elevated processes. Keep new objects owned by the private
+    // parent owner before validating their inherited access rules.
+    private void inheritOwner(Path path,Path parent) throws IOException {
+        if(Files.getFileAttributeView(path,AclFileAttributeView.class,NOFOLLOW_LINKS)!=null) {
+            var owner=Files.getOwner(parent,NOFOLLOW_LINKS);
+            if(!Files.getOwner(path,NOFOLLOW_LINKS).equals(owner))Files.setOwner(path,owner);
+        }
+    }
     private void privateAcl(Path path) throws IOException {
         var view=Files.getFileAttributeView(path,AclFileAttributeView.class,NOFOLLOW_LINKS);
         if(view!=null) {
@@ -96,7 +105,10 @@ public class LocalOperations {
         if(!Files.exists(root,NOFOLLOW_LINKS)) {
             if(root.getFileSystem().supportedFileAttributeViews().contains("posix"))
                 Files.createDirectory(root,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            else Files.createDirectory(root);
+            else {
+                Files.createDirectory(root);
+                inheritOwner(root,root.getParent());
+            }
         }
         safePath(root);
         if(!Files.isDirectory(root,NOFOLLOW_LINKS))throw new IOException("Invalid directory");
@@ -124,6 +136,7 @@ public class LocalOperations {
             Files.write(temp,bytes,StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,NOFOLLOW_LINKS);
             if(temp.getFileSystem().supportedFileAttributeViews().contains("posix"))
                 Files.setPosixFilePermissions(temp,PosixFilePermissions.fromString("rw-------"));
+            inheritOwner(temp,root);
             privateAcl(temp);
             Files.move(temp,dest,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         } finally {Files.deleteIfExists(temp);}
