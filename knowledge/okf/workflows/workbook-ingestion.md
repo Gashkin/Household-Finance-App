@@ -9,6 +9,8 @@ timestamp: 2026-11-16T00:00:00Z
 
 # Workbook Ingestion Workflow
 
+For reviewed transaction sheets, use [Money position and XLSX mapping v1](../../../product/stories/ledger-source-migration.md). The steps below describe the separate legacy planner importer.
+
 ## Steps
 1. Preview workbook sheets and sample rows.
 2. Map sheets into accounts, categories, commitments, and transactions.

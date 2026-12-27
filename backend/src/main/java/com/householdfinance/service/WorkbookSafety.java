@@ -21,6 +21,10 @@ final class WorkbookSafety {
             throw new IllegalArgumentException("Provide an XLSX workbook up to 8 MiB.");
         byte[] bytes;
         try(var input=file.getInputStream()) { bytes=input.readNBytes(MAX_FILE+1); }
+        return open(bytes);
+    }
+
+    static Workbook open(byte[] bytes) throws IOException {
         if (bytes.length>MAX_FILE || bytes.length<4 || bytes[0]!='P' || bytes[1]!='K')
             throw new IllegalArgumentException("Only bounded OOXML XLSX workbooks are supported.");
         preflight(bytes);

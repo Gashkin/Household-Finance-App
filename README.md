@@ -74,6 +74,8 @@ Open **Plan ahead** to save a dated cash plan, see bill/payday shortfalls and co
 
 ## Local Windows instance and statement updates
 
+Use **Overview → Money position** to review statement files, pasted rows and supported sheets. [GBD-28 source formats, duplicate decisions, workbook undo and encrypted originals](product/stories/ledger-source-migration.md) includes a synthetic reconciliation exercise and the CSV fallback for Windows.
+
 Open **Planning → Contracts & subscriptions** to track renewals, cancellation windows and discounted terms. [Contract reviews, provider confirmation and backup compatibility](product/stories/contract-reviews.md).
 
 [GBD-30 installation, account boundary, AIB statement import, balance correction, backup, update and recovery guide](product/stories/local-finance-instance.md). The Windows release bundles the app and Java runtime, persists records outside the checkout, and preserves configuration across updates. It supports directly reviewed AIB current-account/card CSV exports and has live banking disabled.

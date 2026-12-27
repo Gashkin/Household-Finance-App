@@ -3,6 +3,7 @@ package com.householdfinance.workspace;
 import com.householdfinance.claims.ClaimService;
 import com.householdfinance.splits.SplitRecovery;
 import com.householdfinance.ledger.CategoryAllocations;
+import com.householdfinance.ledger.ImportJournal;
 import com.householdfinance.forecast.AlternativeCalculator;
 import com.fasterxml.jackson.databind.*;
 import java.sql.*;
@@ -97,22 +98,45 @@ public class WorkspaceBackupService {
                 });
         } catch (RuntimeException e) { planWrites.unlock(); throw e; }
     }
+    // Recovery resets up to 30 identities and appends an access-audit event. Charge
+    // this space once, allowing those rows to use the reserve during a restore.
+    static final int RECOVERY_SPACE = 64 * 1024;
+    private static class Budget {
+        int used, recovery;
+        boolean retained;
+
+        void charge(int bytes) {
+            used += bytes;
+            if (used > BackupCrypto.MAX_BYTES - 1024)
+                throw new IllegalArgumentException("Workspace exceeds local backup limit");
+        }
+    }
+
     private Archive snapshot() {
         checkSchema();
         Map<String, TableData> tables = new LinkedHashMap<>();
-        int[] bytes = {0};
+        Budget budget = new Budget();
         for (String table : ALL_TABLES) {
             List<String> cols = columns(table);
             List<List<String>> rows = jdbc.query("SELECT " + String.join(",", cols) + " FROM " + table, rs -> {
                 List<List<String>> result = new ArrayList<>();
                 while (rs.next()) {
                     if (result.size() >= 50_000) throw new IllegalArgumentException("Too many records for local backup");
+                    int start = budget.used;
                     List<String> row = new ArrayList<>();
                     for (int i=1;i<=cols.size();i++) {
                         String value = rs.getString(i);
-                        bytes[0] += value == null ? 4 : value.length() * 6 + 4;
-                        if (bytes[0] > BackupCrypto.MAX_BYTES - 1024) throw new IllegalArgumentException("Workspace exceeds local backup limit");
+                        budget.charge(value == null ? 4 : value.length() * 6 + 4);
                         row.add(value);
+                    }
+                    if (table.equals("LEDGER_REVIEW_RECORDS") && "IMPORT_BATCH".equals(row.get(cols.indexOf("KIND")))) {
+                        int reserve = ImportJournal.reserveCharacters(
+                            row.get(cols.indexOf("PAYLOAD")), row.get(cols.indexOf("REVISION")), json);
+                        budget.retained |= reserve > 0;
+                        budget.charge(6 * reserve);
+                    } else if (table.equals("HOUSEHOLD_USERS") || (table.equals("ACCESS_AUDIT")
+                            && "RESTORE_ACCESS".equals(row.get(cols.indexOf("ACTION"))))) {
+                        budget.recovery += budget.used - start;
                     }
                     result.add(row);
                 }
@@ -120,6 +144,7 @@ public class WorkspaceBackupService {
             });
             tables.put(table, new TableData(cols, rows));
         }
+        if (budget.retained) budget.charge(Math.max(0, RECOVERY_SPACE - budget.recovery));
         return new Archive(CURRENT_FORMAT, Instant.now().toString(), tables);
     }
     private byte[] encodeSnapshot() {
@@ -147,10 +172,14 @@ public class WorkspaceBackupService {
         byte[] plain=encodeSnapshot();
         Arrays.fill(plain,(byte)0);
     }
-    @Transactional(readOnly=true, isolation=Isolation.SERIALIZABLE)
+    @org.springframework.beans.factory.annotation.Autowired private ImportJournal imports;
+
+    @Transactional(isolation=Isolation.SERIALIZABLE)
     public byte[] exportBackup(String password) {
         com.householdfinance.access.AccessContext.requireCustodian();
         BackupCrypto.validatePassword(password);
+        imports.preparingBackup();
+        entityManager.flush();
         byte[] plain = encodeSnapshot();
         try { return BackupCrypto.encrypt(plain,password); }
         finally { Arrays.fill(plain,(byte)0); }
@@ -256,6 +285,7 @@ public class WorkspaceBackupService {
                 for (int i=0; i<row.size(); i++) statement.setString(i+1,row.get(i));
             });
         }
+        imports.validateRestored();
         if (archive.tables().containsKey("WEALTH_HOLDINGS")) com.householdfinance.ledger.NetWorthService.validateRestored(jdbc);
         if(archive.version()>=10) validateAllocationLinks();
         if (archive.version() >= 11) {

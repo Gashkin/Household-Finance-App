@@ -44,7 +44,16 @@ public final class SyntheticProvider implements AutoCloseable {
     return Instant.now().plusSeconds(3500).toString();
   }
 
-  void reset() {
+  // These fixed references represent one statement, even if a replay crosses
+  // Dublin midnight. Anchor on the first fetch, after the test account opens.
+  private String day;
+  private synchronized String statementDay() {
+    if (day == null) day = LocalDate.now(ZoneId.of("Europe/Dublin")).toString();
+    return day;
+  }
+
+  synchronized void reset() {
+    day = null;
     environment = "SANDBOX";
     mode = "ok";
     deletes = 0;
@@ -147,7 +156,7 @@ public final class SyntheticProvider implements AutoCloseable {
                         "balance_amount",
                         Map.of("currency", "EUR", "amount", "990.00"),
                         "reference_date",
-                        LocalDate.now(ZoneId.of("Europe/Dublin")).toString()),
+                        statementDay()),
                     Map.of(
                         "balance_type",
                         "CLAV",
@@ -168,8 +177,8 @@ public final class SyntheticProvider implements AutoCloseable {
         }
         var row = new LinkedHashMap<String, Object>();
         row.put("entry_reference", second ? "pending" : "booked");
-        row.put("booking_date", LocalDate.now(ZoneId.of("Europe/Dublin")).toString());
-        row.put("transaction_date", LocalDate.now(ZoneId.of("Europe/Dublin")).toString());
+        row.put("booking_date", statementDay());
+        row.put("transaction_date", statementDay());
         row.put("status", second ? "PDNG" : "BOOK");
         row.put(
             "transaction_amount", Map.of("currency", "EUR", "amount", second ? "5.00" : "10.00"));

@@ -58,7 +58,20 @@ export type Preview = {
   statementBalanceEuro: string | null;
   statementBalanceAmbiguous: boolean;
   format: string;
+  profile: string;
+  digest: string;
+  maskedAccount: string | null;
+  issues: {line: number; problem: string}[];
+  totalMinor: number;
+  seenBefore: boolean;
+  canRetain: boolean;
+  layout?: {name: string; headers: string[]};
   proposals: {
+    line: number;
+    originalDate: string;
+    originalDescription: string;
+    balance: string | null;
+    matches: ActivityRow[];
     row: ActivityRow;
     disposition: string;
     possibleOverlap: boolean;
