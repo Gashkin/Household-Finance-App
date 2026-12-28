@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { workspacePost } from '../api/workspace';
 import { accessRequest,IdentityContext,type Identity } from '../api/access';
 
@@ -22,19 +23,69 @@ export default function WorkspaceGate({children}:{children:ReactNode}) {
     const restored=()=>{locked();setMessage('Recovery complete. Sign in with this installation’s owner password. Review restored people before enabling their accounts.');channel.current?.postMessage('locked');};
     window.addEventListener('workspace-restored',restored);
     if (typeof BroadcastChannel !== 'undefined') { channel.current=new BroadcastChannel('household-workspace'); channel.current.onmessage=event=>{if(event.data==='locked')locked();}; }
-    fetch('/api/workspace/status').then(async r=>{if(!r.ok)throw Error('Cannot reach the local workspace');const s=await r.json();setStatus(s);if(s.unlocked)await loadIdentity();}).catch(e=>setError(e.message));
-    // Recheck when returning to a tab; server sessions also expire after inactivity.
-    const check=()=>{if(document.visibilityState==='visible')void fetch('/api/workspace/status').then(r=>r.ok?r.json():null).then(s=>{if(s&&!s.unlocked){channel.current?.postMessage('locked');locked();}}).catch(()=>{});};
+    const privateHome=window.location.protocol==='https:';
+    const pending=()=>privateHome && localStorage.getItem('home-privacy-lock')==='1';
+    const clearPreviousSession=async()=>{
+      if(!pending())return;
+      const r=await fetch('/api/workspace/lock',{method:'POST',headers:{'X-Workspace-Request':'1'},keepalive:true});
+      if(!r.ok && r.status!==401)throw Error('Reconnect to lock the previous session before signing in.');
+    };
+    const lockOnHide=()=>{
+      if(!privateHome)return;
+      localStorage.setItem('home-privacy-lock','1');
+      flushSync(locked);
+      channel.current?.postMessage('locked');
+      void clearPreviousSession().catch(()=>{});
+    };
+    const visibility=()=>{
+      if(document.visibilityState==='hidden')lockOnHide();
+      else if(pending()){locked();void clearPreviousSession().catch(()=>setError('Reconnect to lock the previous session before signing in.'));}
+    };
+    const storage=(event:StorageEvent)=>{if(event.key==='home-privacy-lock' && event.newValue==='1')locked();};
+    document.addEventListener('visibilitychange',visibility);
+    window.addEventListener('pagehide',lockOnHide);
+    window.addEventListener('storage',storage);
+    void (async()=>{
+      try{
+        const wasLocked=pending();
+        await clearPreviousSession();
+        const r=await fetch('/api/workspace/status');
+        if(!r.ok)throw Error('Cannot reach the local workspace');
+        const s=await r.json();setStatus({...s,unlocked:wasLocked?false:s.unlocked});
+        if(!wasLocked && s.unlocked)await loadIdentity();
+      }catch(e){setStatus({configured:true,unlocked:false});setError((e as Error).message);}
+    })();
+    const check=()=>{if(document.visibilityState==='visible' && !pending())void fetch('/api/workspace/status').then(r=>r.ok?r.json():null).then(s=>{if(s&&!s.unlocked){channel.current?.postMessage('locked');locked();}}).catch(()=>{});};
     const interval=window.setInterval(check,15000);
     document.addEventListener('visibilitychange',check);
-    return ()=>{clearInterval(interval);channel.current?.close();channel.current=null;window.removeEventListener('workspace-locked',locked);window.removeEventListener('workspace-restored',restored);document.removeEventListener('visibilitychange',check);};
+    return ()=>{clearInterval(interval);channel.current?.close();channel.current=null;window.removeEventListener('workspace-locked',locked);window.removeEventListener('workspace-restored',restored);document.removeEventListener('visibilitychange',check);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',lockOnHide);window.removeEventListener('storage',storage);};
   },[]);
+  useEffect(()=>{
+    if(window.location.protocol!=='https:' || !status?.unlocked)return;
+    const renew=()=>{
+      if(document.visibilityState!=='visible' || localStorage.getItem('home-privacy-lock')==='1')return;
+      void fetch('/api/workspace/presence',{method:'POST',headers:{'X-Workspace-Request':'1'}}).then(r=>{
+        if(!r.ok)throw Error('Home session expired');
+      }).catch(()=>{
+        localStorage.setItem('home-privacy-lock','1');
+        window.dispatchEvent(new Event('workspace-locked'));
+        channel.current?.postMessage('locked');
+      });
+    };
+    renew();const timer=window.setInterval(renew,10000);
+    return ()=>clearInterval(timer);
+  },[status?.unlocked]);
+
   async function unlock(e:React.FormEvent) {
     e.preventDefault();setBusy(true);setError('');
     try {
       if(mode==='join'){await accessRequest('accept',{code,password,accepted});setMessage('Account accepted. Sign in with your invited username; an administrator can grant roles.');setMode('login');setCode('');return;}
       if(mode==='recover'){await accessRequest('recover',{username,code,password});setMessage('Password changed. Sign in again. Your recovery code was consumed.');setMode('login');setCode('');return;}
-      await workspacePost('unlock',{username,password});setPassword('');await loadIdentity();setStatus({configured:true,unlocked:true});setGeneration(n=>n+1);
+      if(window.location.protocol==='https:' && localStorage.getItem('home-privacy-lock')==='1'){
+        const r=await fetch('/api/workspace/lock',{method:'POST',headers:{'X-Workspace-Request':'1'}});
+        if(!r.ok && r.status!==401)throw Error('Reconnect to lock the previous session before signing in.');
+      }
+      await workspacePost('unlock',{username,password});localStorage.removeItem('home-privacy-lock');setPassword('');await loadIdentity();setStatus({configured:true,unlocked:true});setGeneration(n=>n+1);
     }
     catch(e){setError((e as Error).message);} finally{setPassword('');setBusy(false);}
   }

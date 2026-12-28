@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-29",
+  "page_id": "41ad3419-fef0-817d-9052-ffdc5ed36f9e",
+  "branch": "story/29-delivery",
+  "artifacts": [
+    {"path":"backend/src/main/java/com/householdfinance/workspace/HomeDeviceAccess.java","contains":["class HomeDeviceAccess","peerAllowed","hasForwardedHeaders"]},
+    {"path":"backend/src/main/java/com/householdfinance/workspace/HomeDeviceListener.java","contains":["addAdditionalConnectors","TLSv1.3"]},
+    {"path":"backend/src/main/java/com/householdfinance/workspace/WorkspaceFilter.java","contains":["revokeDevice","transport(request)"]},
+    {"path":"backend/src/test/java/com/householdfinance/workspace/HomeDeviceAccessTest.java","contains":["actualTlsConnectorServesOnlyEncryptedRequests","sessionsCannotCrossTransportAndOnlyOwnerCanRevoke"]},
+    {"path":"windows/Provision-HomeDevices.ps1","contains":["SAN=ip:","HF_KEYTOOL_PASSWORD"]},
+    {"path":"frontend/src/components/WorkspaceGate.tsx","contains":["home-privacy-lock"]},
+    {"path":"product/stories/home-device-access.md","contains":["GBD-29","Renewal and recovery"]}
+  ]
+}
