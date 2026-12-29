@@ -31,8 +31,8 @@ class NoCopilotGuardTests(unittest.TestCase):
         self.forbid_provider_queries()
         self.git.human_merge(1)
         receipt = self.service.finish(STORY, 'owner-A', 1)
-        self.assertTrue(receipt['eligible_for_done'])
-        self.assertTrue(receipt['review_threads_resolved'])
+        self.assertTrue(receipt['completed'])
+        self.assertTrue(receipt['integration']['review_threads_resolved'])
         self.assertNotIn('copilot_review', receipt)
         self.assertEqual(self.notion.page['status'], 'Done')
 
