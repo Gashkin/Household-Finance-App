@@ -1,0 +1,14 @@
+{
+  "work_id": "GBD-50",
+  "page_id": "444d3419-fef0-818d-89f9-fb6fceefe1d5",
+  "branch": "story/50-delivery",
+  "token": "claim-token:gbd50-20261229-acceptance-7b6e",
+  "claimed_at": "2026-12-29T10:12:02.671Z",
+  "base_sha": "137d6181cb9da64d106f36cceed4522a321d1860",
+  "history": [
+    {
+      "event": "claim",
+      "at": "2026-12-29T10:12:02.671Z"
+    }
+  ]
+}

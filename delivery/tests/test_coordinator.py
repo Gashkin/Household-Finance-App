@@ -9,6 +9,7 @@ from delivery.ci import event_check, publish_readiness
 import unittest
 from unittest.mock import patch
 import urllib.error
+from delivery.acceptance import assess, reconcile_receipt, receipt_id
 from delivery.coordinator import Blocked, Coordinator, GitHub, JsonHTTP, Notion, claim_path, marker, validate_definition
 
 STORY = {'work_id': 'GBD-10', 'page_id': '11111111-1111-1111-1111-111111111111', 'branch': 'story/10-delivery',
@@ -102,6 +103,20 @@ class MemoryNotion:
         if self.ready_barrier and first: self.ready_barrier.wait(timeout=5)
         return result
 
+    def acceptance_snapshot(self, page_id):
+        # Synthetic trusted owner adapter; production Notion has no such capability.
+        context = {'work_id': STORY['work_id'], 'pr': 1, 'main_sha': 'merge-1', 'merge_sha': 'merge-1'}
+        return {'criteria': {'device': 'owner'}, 'decisions': {
+            'device': {'authority': 'owner', 'authorised': True, 'context': context,
+                       'evidence': 'synthetic owner decision', 'applicable': True, 'decision': 'accepted'}}}
+
+    def finish_if_current(self, page_id, snapshot, page, receipt):
+        with self.lock:
+            if self.page != page or self.acceptance_snapshot(page_id) != snapshot:
+                raise Blocked('Concurrent change')
+            self.page['receipts'] = reconcile_receipt(self.page.get('receipts', []), receipt['integration'])
+            self.page['status'] = 'Done'
+
     def update(self, page_id, **values):
         with self.lock:
             if self.fail_update:
@@ -169,9 +184,9 @@ class CoordinationIntegrationTests(unittest.TestCase):
         with self.assertRaises(Blocked): self.c.finish(STORY, 'owner-A', pr['number'])
         self.git.human_merge(pr['number'])
         receipt = self.c.finish(STORY, 'owner-A', pr['number'])
-        self.assertTrue(receipt['eligible_for_done'])
+        self.assertTrue(receipt['completed'])
         self.assertEqual(self.notion.page['status'], 'Done')
-        self.assertEqual(set(receipt['artifacts_sha256']), {'feature.py', 'tests.py'})
+        self.assertEqual(set(receipt['integration']['artifacts_sha256']), {'feature.py', 'tests.py'})
 
     def test_pr16_wrong_base_regression_does_not_mark_done(self):
         pr = self.ready_pr()
@@ -228,7 +243,7 @@ class CoordinationIntegrationTests(unittest.TestCase):
     def test_finish_uses_merge_head_claim_after_branch_deletion(self):
         pr = self.ready_pr(); self.git.human_merge(pr['number'])
         del self.git.refs[STORY['branch']]
-        self.assertTrue(self.c.finish(STORY, 'owner-A', 1)['eligible_for_done'])
+        self.assertTrue(self.c.finish(STORY, 'owner-A', 1)['completed'])
 
     def test_ci_event_checks_wrong_base_and_rejects_missing_story_marker(self):
         pr = self.ready_pr()

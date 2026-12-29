@@ -90,3 +90,21 @@ Actual current-head CI and thread resolution still do. Existing historical
 receipts retain their original recorded fields; they are not rewritten as new
 assurance. The updated trusted-main logic activates only after human integration;
 a green PR test alone does not deploy the guard change.
+
+## Acceptance holds and finish
+
+Technical verification is read-only and does not authorise acceptance. Finish returns an integration receipt, stable receipt ID and outstanding holds. The standard Notion adapter cannot authenticate per-criterion decisions or perform conditional writes. It therefore returns a proposal for owner reconciliation without changing status or Verification. Do not copy the receipt over existing evidence.
+
+The owner checks the current story, claim, PR, main target, applicability and evidence for each criterion, and records the receipt once alongside prior decisions and cancellation history. Only the authorised role can resolve its criterion. Re-read before any retry after an uncertain write. If concurrent changes cannot be excluded, keep the hold and reconcile manually. Connected-tool operators follow the same procedure. A wording-only correction does not require a rebuild or status change.
+
+A future adapter may implement the conditional completion interface only if it can establish decision provenance and atomically compare the complete snapshot on write. GitHub and Notion do not share a transaction. No such capability is claimed for the standard adapter.
+
+### Connected-tool reconciliation
+
+1. Run read-only `verify` and inspect the receipt, then run `finish` with the current claim. A held result includes `integration`, `receipt_id`, `holds` and `completed: false`. Exit success means the assessment ran, not that Done was written.
+2. Fetch the canonical Notion page and current GitHub PR/main and claim. Check the owner, branch, status and PR link. Inspect each acceptance and release requirement with its responsible decision maker. A claim token does not authorise a human decision.
+3. Search the page content for the receipt ID. If absent, the owner can append a dated integration receipt block to the page, preserving Verification and previous decisions. Include the ID, PR, merge SHA, main SHA, check URL and artifact hashes. Keep outstanding holds and their responsible roles visible. Do not replace Verification.
+4. Fetch again after the append. If the response was lost, search for the same ID before retrying. If ownership, status, target or decisions changed, stop and reconcile. An identical ID is already recorded. Avoid another append.
+5. Only the authorised owner may decide Done after checking all current applicable evidence and resolving conflicts. When concurrent changes cannot be excluded, keep the existing status and arrange owner-controlled reconciliation. The standard Notion API has no conditional update here. A fresh read alone cannot guarantee an atomic transition.
+
+For example, a synthetic device check is blocked even though main CI passed. Record the integration ID once, leave Blocked, and name the device owner. After that owner supplies current device evidence, reassess against the current target. If all applicable criteria are authorised, the owner can complete the story. A wording-only correction on an already completed story requires no build or status transition.

@@ -13,6 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from delivery.acceptance import assess, proposed_receipt
 
 
 class Blocked(RuntimeError):
@@ -218,10 +219,41 @@ class Coordinator:
         self.owned(story, token, self.git.pr(number)['head']['sha'])
         receipt = self.verify(story, number)
         page = self.notion.get(story['page_id'])
-        require(page['token'] == token and page['pr'] == self.git.pr(number)['html_url'], "Notion ownership/PR differs; do not overwrite")
-        require(self.git.head('main') == receipt['main_sha'], 'Main advanced before Done update; repeat verification')
-        self.notion.update(story['page_id'], status='Done', verification=json.dumps(receipt, sort_keys=True))
-        return receipt
+        pr = self.git.pr(number)
+        require(page.get('work_id') == story['work_id'] and page.get('token') == token
+                and page.get('branch') == story['branch'] and page.get('pr') == pr['html_url'],
+                "Notion ownership/PR differs; do not overwrite")
+        require(page.get('status') not in ('Superseded', 'Cancelled'), "Retired story; reconcile with owner")
+        if page.get('status') == 'Done':
+            return {'integration': receipt, 'completed': False, 'already_done': True,
+                    'holds': [], 'note': 'Existing completion unchanged; no new acceptance asserted'}
+        context = {'work_id': story['work_id'], 'pr': number, 'main_sha': receipt['main_sha'],
+                   'merge_sha': receipt['merge_sha']}
+        # Only an adapter with authenticated decision provenance and conditional writes
+        # may supply this capability. The standard Notion adapter deliberately lacks it.
+        snapshot_reader = getattr(self.notion, 'acceptance_snapshot', None)
+        conditional_write = getattr(self.notion, 'finish_if_current', None)
+        snapshot = snapshot_reader(story['page_id']) if snapshot_reader else {}
+        holds = assess(snapshot.get('criteria'), snapshot.get('decisions'), context)
+        if not conditional_write or not snapshot_reader:
+            holds.append({'criterion': 'write authority', 'role': 'owner',
+                          'reason': 'Conditional update and decision provenance unavailable'})
+        result = {'integration': receipt, 'receipt_id': proposed_receipt(receipt)['id'],
+                  'holds': holds, 'completed': False}
+        if holds:
+            return result  # No status or evidence mutation. Owner can reconcile the receipt.
+        fresh = self.notion.get(story['page_id'])
+        require(fresh == page, "Story changed before completion; reconcile")
+        self.owned(story, token, pr['head']['sha'])
+        require(self.git.head('main') == receipt['main_sha'], "Main advanced; verify again")
+        # Adapter must atomically compare the complete snapshot and preserve history.
+        # An uncertain write is never replayed automatically.
+        conditional_write(story['page_id'], snapshot, page, proposed_receipt(receipt))
+        saved = self.notion.get(story['page_id'])
+        require(saved.get('status') == 'Done', "Completion uncertain; reconcile before retry")
+        result['completed'] = True
+        return result
+
 
 
 class JsonHTTP:
