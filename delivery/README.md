@@ -90,3 +90,11 @@ Actual current-head CI and thread resolution still do. Existing historical
 receipts retain their original recorded fields; they are not rewritten as new
 assurance. The updated trusted-main logic activates only after human integration;
 a green PR test alone does not deploy the guard change.
+
+## Acceptance holds and finish
+
+Technical verification is read-only and does not authorise acceptance. Finish returns an integration receipt, stable receipt ID and outstanding holds. The standard Notion adapter cannot authenticate per-criterion decisions or perform conditional writes. It therefore returns a proposal for owner reconciliation without changing status or Verification. Do not copy the receipt over existing evidence.
+
+The owner checks the current story, claim, PR, main target, applicability and evidence for each criterion, and records the receipt once alongside prior decisions and cancellation history. Only the authorised role can resolve its criterion. Re-read before any retry after an uncertain write. If concurrent changes cannot be excluded, keep the hold and reconcile manually. Connected-tool operators follow the same procedure. A wording-only correction does not require a rebuild or status change.
+
+A future adapter may implement the conditional completion interface only if it can establish decision provenance and atomically compare the complete snapshot on write. GitHub and Notion do not share a transaction. No such capability is claimed for the standard adapter.
