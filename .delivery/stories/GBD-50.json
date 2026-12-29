@@ -1,0 +1,21 @@
+{
+  "work_id": "GBD-50",
+  "page_id": "444d3419-fef0-818d-89f9-fb6fceefe1d5",
+  "branch": "story/50-delivery",
+  "artifacts": [
+    {
+      "path": "delivery/acceptance.py",
+      "contains": [
+        "def assess(",
+        "def reconcile_receipt("
+      ]
+    },
+    {
+      "path": "delivery/tests/test_acceptance.py",
+      "contains": [
+        "test_holds_fail_closed",
+        "test_receipt_recovery_preserves_history"
+      ]
+    }
+  ]
+}
