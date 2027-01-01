@@ -1,0 +1,21 @@
+{
+  "work_id": "GBD-51",
+  "page_id": "448d3419-fef0-816e-9ca6-d1e78ed7c4be",
+  "branch": "story/51-delivery",
+  "artifacts": [
+    {
+      "path": "windows/Test-IdentityBoundary.ps1",
+      "contains": [
+        "RuntimeFiles",
+        "DeviceEncryptionVerified"
+      ]
+    },
+    {
+      "path": "product/stories/local-finance-instance.md",
+      "contains": [
+        "RuntimeFiles",
+        "Encryption"
+      ]
+    }
+  ]
+}

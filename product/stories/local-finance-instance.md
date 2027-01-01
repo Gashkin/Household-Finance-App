@@ -154,3 +154,44 @@ automatic bank sync, no provider credential, and no automatic transmission of
 financial records to ChatGPT. GBD-33's bounded read-only MCP support remains a
 separate, disabled-by-default local feature and requires its own owner setup and
 approval.
+
+
+## Verify a standard-user installation on Windows
+
+Run these checks using the new release's Test-IdentityBoundary.ps1. They produce
+separate evidence, with no change to the database, Windows permissions or encryption.
+Keep the results private and compare the exact instance path and check times.
+These checks do not enable banking or replace production readiness checks.
+
+1. In Dev Server One's ordinary PowerShell, set the instance path and SID, then
+   run the file-permission check using the installed release.
+
+~~~powershell
+$root = "$env:LOCALAPPDATA\HouseholdFinance"
+$version = Get-Content "$root\active.txt"
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\versions\$version\Test-IdentityBoundary.ps1" -Mode RuntimeFiles -RuntimeSid $sid -InstanceRoot $root
+~~~
+
+Expect RuntimeIdentityMatches True and EncryptionStatus NOT_CHECKED. Record the
+SID and instance path. A failure leaves this check incomplete.
+
+2. In an elevated PowerShell under the main account, run the encryption check
+   from the verified extracted release folder. Substitute the recorded values.
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\Test-IdentityBoundary.ps1" -Mode Encryption -RuntimeSid "<runtime SID>" -InstanceRoot "C:\Users\Dev Server One\AppData\Local\HouseholdFinance"
+~~~
+
+Expect DeviceEncryptionVerified True, the same instance path and its volume.
+This requires full encryption and active protection. It does not check runtime
+permissions. A missing or linked path, unavailable status or incomplete
+encryption fails the check. Do not share BitLocker keys.
+
+3. Run Excluded as the actual non-elevated development identity from its own
+   extracted release. Repeat for any local runner identity in use. Hosted
+   runners have no local Windows identity to test. Expect five denied checks.
+
+Rerun the relevant checks after changing the instance location, identity,
+permissions or device encryption. The existing Runtime mode and production
+startup/readiness gates remain strict.

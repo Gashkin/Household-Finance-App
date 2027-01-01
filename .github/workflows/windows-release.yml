@@ -27,6 +27,9 @@ jobs:
       - name: Prepare checksum-pinned Maven
         shell: pwsh
         run: ./windows/Initialize-Maven.ps1
+      - name: Verify commissioning failure paths
+        shell: powershell
+        run: ./windows/Test-Commissioning.ps1
       - name: Build complete Windows release
         shell: pwsh
         run: |
