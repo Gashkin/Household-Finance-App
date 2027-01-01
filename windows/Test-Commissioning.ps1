@@ -38,4 +38,51 @@ foreach ($case in @('unprotected','partial','query-denied')) {
     try { Test-EncryptedDevice 'C:\HouseholdFinance' } catch { $rejected=$true }
     if (-not $rejected) { throw "Encryption check incorrectly passed: $case" }
 }
-Write-Host 'Negative commissioning probes passed.'
+# Load only the two pure commissioning function definitions, without running the probe.
+$tokens=$null; $parseErrors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($probe,[ref]$tokens,[ref]$parseErrors)
+if ($parseErrors.Count) { throw 'Probe syntax is invalid.' }
+foreach ($name in @('Get-InstanceVolume','Test-RuntimeFiles')) {
+    $definition=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    if (-not $definition) { throw "Missing function $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+function Assert-Throws([scriptblock]$Action,[string]$Expected) {
+    $message=''
+    try { & $Action | Out-Null } catch { $message=$_.Exception.Message }
+    if ($message -notmatch $Expected) { throw "Expected $Expected; got $message" }
+}
+$parent=Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString())
+$root=Join-Path $parent 'HouseholdFinance'
+$file=Join-Path $root 'synthetic.txt'
+try {
+    [IO.Directory]::CreateDirectory($root) | Out-Null
+    [IO.File]::WriteAllText($file,'synthetic')
+    $volume=Get-InstanceVolume $root
+    if ($volume.Root -ne $root -or $volume.Volume -ne [IO.Path]::GetPathRoot($root)) { throw 'Incorrect volume binding.' }
+    Assert-Throws { Get-InstanceVolume '\\server\share\HouseholdFinance' } 'absolute local'
+    Assert-Throws { Get-InstanceVolume (Join-Path $parent 'missing') } 'canonical HouseholdFinance'
+    function Test-LinkedPath {
+        function Get-Item { [PSCustomObject]@{PSIsContainer=$true;Attributes=[IO.FileAttributes]::ReparsePoint;Parent=$null} }
+        Assert-Throws { Get-InstanceVolume $root } 'Mounted or linked'
+    }
+    Test-LinkedPath
+    function Test-AclSimulation {
+        function Assert-StandardRuntimeIdentity { 'S-1-5-21-1-2-3-4' }
+        function Assert-PrivatePath {
+            param($Path)
+            if ($script:denyAcl -and $Path -eq $file) { throw 'Synthetic ACL failure' }
+        }
+        $script:denyAcl=$false
+        if ((Test-RuntimeFiles $root 'S-1-5-21-1-2-3-4') -ne 1) { throw 'Incorrect private object count.' }
+        Assert-Throws { Test-RuntimeFiles $root 'S-1-5-21-1-2-3-5' } 'Wrong runtime identity'
+        $script:denyAcl=$true
+        Assert-Throws { Test-RuntimeFiles $root 'S-1-5-21-1-2-3-4' } 'Synthetic ACL failure'
+    }
+    Test-AclSimulation
+} finally {
+    if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
+    if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root) }
+    if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent) }
+}
+Write-Host 'Commissioning probes passed.'
