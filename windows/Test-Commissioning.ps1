@@ -42,7 +42,7 @@ foreach ($case in @('unprotected','partial','query-denied')) {
 $tokens=$null; $parseErrors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($probe,[ref]$tokens,[ref]$parseErrors)
 if ($parseErrors.Count) { throw 'Probe syntax is invalid.' }
-foreach ($name in @('Get-InstanceVolume','Test-RuntimeFiles')) {
+foreach ($name in @('Get-InstanceVolume','Test-RuntimeFiles','Assert-EncryptionOperator','Invoke-EncryptionCheck')) {
     $definition=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (-not $definition) { throw "Missing function $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -80,6 +80,23 @@ try {
         Assert-Throws { Test-RuntimeFiles $root 'S-1-5-21-1-2-3-4' } 'Synthetic ACL failure'
     }
     Test-AclSimulation
+    function Test-EncryptionSimulation {
+        function Assert-EncryptionOperator { }
+        function Test-EncryptedDevice {
+            param($Path)
+            if ($script:encryptionDenied) { throw 'Synthetic encryption failure' }
+            if ($Path -ne $root) { throw 'Wrong instance volume' }
+        }
+        $script:encryptionDenied=$false
+        $result=Invoke-EncryptionCheck $root
+        if (-not $result.DeviceEncryptionVerified -or $result.RuntimePermissionsChecked -or
+            $result.InstanceRoot -ne $root -or $result.Volume -ne [IO.Path]::GetPathRoot($root)) {
+            throw 'Incorrect separate encryption evidence.'
+        }
+        $script:encryptionDenied=$true
+        Assert-Throws { Invoke-EncryptionCheck $root } 'Synthetic encryption failure'
+    }
+    Test-EncryptionSimulation
 } finally {
     if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) }
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root) }
