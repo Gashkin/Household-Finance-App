@@ -103,3 +103,6 @@ try {
     if ([IO.Directory]::Exists($parent)) { [IO.Directory]::Delete($parent) }
 }
 Write-Host 'Commissioning probes passed.'
+
+# Expected rejected child processes must not leak their exit code to CI.
+exit 0
