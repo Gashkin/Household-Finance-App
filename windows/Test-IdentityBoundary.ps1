@@ -42,20 +42,27 @@ while ($pending.Count) {
 }
     $count
 }
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-$sid = $identity.User.Value
-if ($RuntimeSid -notmatch '^S-1-5-21-[0-9-]+$') { throw 'A local runtime user SID is required.' }
-if ($Mode -eq 'Encryption') {
-    # Query only the volume containing the installed instance. Never read private files.
+function Assert-EncryptionOperator {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Run the encryption check in an elevated administrator PowerShell.'
     }
+}
+function Invoke-EncryptionCheck([string]$InstanceRoot) {
+    # Query only the volume containing the installed instance. Never read private files.
+    Assert-EncryptionOperator
     $instance = Get-InstanceVolume $InstanceRoot
     $full=$instance.Root
     $volume=$instance.Volume
     Test-EncryptedDevice $full
-    [PSCustomObject]@{Version=3;Mode=$Mode;InstanceRoot=$full;Volume=$volume;CheckedAtUtc=[DateTime]::UtcNow.ToString('o');DeviceEncryptionVerified=$true;RuntimePermissionsChecked=$false;BankAccessPerformed=$false}
+    [PSCustomObject]@{Version=3;Mode='Encryption';InstanceRoot=$full;Volume=$volume;CheckedAtUtc=[DateTime]::UtcNow.ToString('o');DeviceEncryptionVerified=$true;RuntimePermissionsChecked=$false;BankAccessPerformed=$false}
+}
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$sid = $identity.User.Value
+if ($RuntimeSid -notmatch '^S-1-5-21-[0-9-]+$') { throw 'A local runtime user SID is required.' }
+if ($Mode -eq 'Encryption') {
+    Invoke-EncryptionCheck $InstanceRoot
 } elseif ($Mode -in @('Runtime','RuntimeFiles')) {
     $count = Test-RuntimeFiles $InstanceRoot $RuntimeSid
     if ($Mode -eq 'Runtime') {
